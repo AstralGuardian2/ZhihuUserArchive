@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import threading
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, unquote
+from urllib.request import Request, urlopen
+from html import escape
+from html.parser import HTMLParser
 
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSION = "0.8.0"
+VERSION = "1.0.0"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -127,6 +131,320 @@ def make_safe_html(html: str) -> str:
     )
 
     return html
+
+
+def resource_filename(url: str, resource_type: str) -> str:
+    """根据原图 URL 生成稳定、安全的本地文件名。"""
+    parsed = urlparse(url)
+    name = safe_name(unquote(Path(parsed.path).name))
+    if not name:
+        name = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+
+    if "." not in name:
+        suffix = {
+            "gif": ".gif",
+            "webp": ".webp",
+            "apng": ".apng",
+            "image": ".img",
+        }.get(resource_type, ".img")
+        name += suffix
+
+    return f"{safe_name(Path(name).stem)}_{hashlib.sha1(url.encode('utf-8')).hexdigest()[:10]}{Path(name).suffix}"
+
+
+def download_resource(url: str, resource_type: str, target_dir: Path) -> dict:
+    """下载单个资源；成功时静默，失败时只输出失败日志并返回完整状态。"""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    filename = resource_filename(url, resource_type)
+    target = target_dir / filename
+    record = {
+        "url": url,
+        "type": resource_type,
+        "filename": filename,
+        "local_path": f"assets/images/{filename}",
+        "status": "failed",
+        "error": None,
+        "size": 0,
+        "sha256": None,
+        "downloaded_at": now(),
+    }
+
+    try:
+        if target.is_file():
+            data = target.read_bytes()
+        else:
+            request = Request(
+                url,
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 Chrome/128 Safari/537.36"
+                    ),
+                    "Referer": "https://www.zhihu.com/",
+                },
+            )
+            with urlopen(request, timeout=30) as response:
+                data = response.read()
+                record["http_status"] = getattr(response, "status", None)
+                record["content_type"] = response.headers.get_content_type()
+
+            if not data:
+                raise IOError("empty response")
+
+            temp = target.with_suffix(target.suffix + ".tmp")
+            temp.write_bytes(data)
+            temp.replace(target)
+
+        record["status"] = "ok"
+        record["size"] = len(data)
+        record["sha256"] = hashlib.sha256(data).hexdigest()
+        return record
+    except Exception as error:
+        record["error"] = str(error)
+        print(f"[RESOURCE FAIL] {url}：{error}", flush=True)
+        return record
+
+
+def localize_resources(html: str, resources: list[dict], asset_dir: Path) -> tuple[str, list[dict]]:
+    """下载去重后的资源，并把正文 HTML 中的原 URL 替换为本地相对路径。"""
+    localized = []
+    seen = set()
+
+    for resource in resources or []:
+        url = str(resource.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+
+        result = download_resource(
+            url,
+            str(resource.get("type") or "image"),
+            asset_dir,
+        )
+        if result["status"] == "ok":
+            relative = result["local_path"]
+            html = html.replace(url, relative)
+            html = html.replace(url.replace("&", "&amp;"), relative)
+
+        localized.append(result)
+
+    return html, localized
+
+
+def build_resources_json(
+    item_type: str,
+    item_id: str,
+    resources: list[dict],
+) -> dict:
+    """生成 resources.json，记录总量、成功/失败数量及每个资源的下载详情。"""
+    success = sum(1 for item in resources if item.get("status") == "ok")
+    failed = sum(1 for item in resources if item.get("status") == "failed")
+    return {
+        "version": VERSION,
+        "type": item_type,
+        "id": item_id,
+        "generated_at": now(),
+        "total": len(resources),
+        "success": success,
+        "failed": failed,
+        "resources": resources,
+    }
+
+
+class MarkdownRenderer(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.list_depth = 0
+        self.ordered_stack = []
+        self.in_pre = False
+        self.link_href = None
+        self.link_text = []
+
+    def emit(self, text: str):
+        self.parts.append(text)
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        attrs = dict(attrs)
+
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            level = int(tag[1])
+            self.emit("\n\n" + "#" * level + " ")
+        elif tag == "p":
+            self.emit("\n\n")
+        elif tag == "br":
+            self.emit("\n")
+        elif tag in {"strong", "b"}:
+            self.emit("**")
+        elif tag in {"em", "i"}:
+            self.emit("*")
+        elif tag == "blockquote":
+            self.emit("\n\n> ")
+        elif tag == "ul":
+            self.list_depth += 1
+        elif tag == "ol":
+            self.list_depth += 1
+            self.ordered_stack.append(0)
+        elif tag == "li":
+            prefix = "1. " if self.ordered_stack else "- "
+            if self.ordered_stack:
+                self.ordered_stack[-1] += 1
+                prefix = f"{self.ordered_stack[-1]}. "
+            self.emit("\n" + "  " * max(self.list_depth - 1, 0) + prefix)
+        elif tag == "a":
+            self.link_href = attrs.get("href")
+            self.link_text = []
+        elif tag == "img":
+            # 图片可能被知乎放在 <a> 内部；此时必须把图片 Markdown 放入链接文本，
+            # 避免先输出图片再输出外层链接，导致 answers 出现重复/嵌套错误 Markdown。
+            src = attrs.get("src") or attrs.get("data-src")
+            alt = attrs.get("alt") or ""
+            if src:
+                image_md = f"![{alt}]({src})"
+                if self.link_href is not None:
+                    self.link_text.append(image_md)
+                else:
+                    self.emit(image_md)
+        elif tag == "pre":
+            self.in_pre = True
+            self.emit("\n\n```\n")
+        elif tag == "code" and not self.in_pre:
+            self.emit("`")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "pre"}:
+            self.emit("\n")
+            if tag == "pre":
+                self.emit("```\n")
+                self.in_pre = False
+        elif tag in {"strong", "b"}:
+            self.emit("**")
+        elif tag in {"em", "i"}:
+            self.emit("*")
+        elif tag == "ul":
+            self.list_depth = max(0, self.list_depth - 1)
+        elif tag == "ol":
+            self.list_depth = max(0, self.list_depth - 1)
+            if self.ordered_stack:
+                self.ordered_stack.pop()
+        elif tag == "a" and self.link_href is not None:
+            text = "".join(self.link_text).strip() or self.link_href
+            self.emit(f"[{text}]({self.link_href})")
+            self.link_href = None
+            self.link_text = []
+
+    def handle_data(self, data):
+        if self.link_href is not None:
+            self.link_text.append(data)
+        else:
+            self.emit(data)
+
+    def render(self) -> str:
+        text = "".join(self.parts)
+
+        # answers 的图片 HTML 偶尔同时存在原图链接与实际渲染图片链接。
+        # 这里去除同一段连续重复的图片 Markdown，保留最终一次。
+        image_pattern = re.compile(r"!\[[^]]*\]\([^)]*\)")
+
+        def dedupe_images(match):
+            chunk = match.group(0)
+            images = image_pattern.findall(chunk)
+            return images[-1] if images else chunk
+
+        text = re.sub(
+            r"(?:!\[[^]]*\]\([^)]*\)\s*){2,}",
+            dedupe_images,
+            text,
+        )
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        return text.strip() + "\n"
+
+
+def html_to_markdown(html: str) -> str:
+    renderer = MarkdownRenderer()
+    renderer.feed(html)
+    renderer.close()
+    return renderer.render()
+
+
+def build_content_html(
+    title: str | None,
+    author: str | None,
+    published_at: str | None,
+    stats: dict,
+    body_html: str,
+) -> str:
+    stat_rows = "".join(
+        f"<li><strong>{escape(label)}</strong>：{escape(str(stats.get(key, '0')))}</li>"
+        for key, label in (
+            ("upvotes", "赞同"),
+            ("downvotes", "反对"),
+            ("comments", "评论"),
+            ("favorites", "收藏"),
+            ("likes", "喜欢"),
+        )
+    )
+
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>{escape(title or "")}</title>
+<style>
+body {{ font-family: system-ui, -apple-system, sans-serif; line-height: 1.7; max-width: 960px; margin: 32px auto; padding: 0 20px; }}
+.meta {{ color: #666; margin-bottom: 24px; }}
+.meta strong {{ color: #222; }}
+.content img {{ max-width: 100%; height: auto; }}
+</style>
+</head>
+<body>
+<header>
+<h1>{escape(title or "无标题")}</h1>
+<div class="meta">
+<div><strong>作者：</strong>{escape(author or "")}</div>
+<div><strong>发布时间：</strong>{escape(published_at or "")}</div>
+</div>
+<div><strong>统计：</strong><ul>{stat_rows}</ul></div>
+</header>
+<main class="content">
+{body_html}
+</main>
+</body>
+</html>
+"""
+
+
+def build_content_markdown(
+    title: str | None,
+    author: str | None,
+    published_at: str | None,
+    stats: dict,
+    body_html: str,
+) -> str:
+    body_md = html_to_markdown(body_html)
+    lines = [
+        f"# {title or '无标题'}",
+        "",
+        f"**作者：** {author or ''}",
+        f"**发布时间：** {published_at or ''}",
+        "",
+        "## 统计",
+        "",
+        f"- 赞同：{stats.get('upvotes', '0')}",
+        f"- 反对：{stats.get('downvotes', '0')}",
+        f"- 评论：{stats.get('comments', '0')}",
+        f"- 收藏：{stats.get('favorites', '0')}",
+        f"- 喜欢：{stats.get('likes', '0')}",
+        "",
+        "## 正文",
+        "",
+        body_md,
+    ]
+    return "\n".join(lines).strip() + "\n"
 
 
 # ============================================================
@@ -397,6 +715,7 @@ def choose_content_dir(
 
 def save_index(author: str, current: dict) -> dict:
     path = index_path(author)
+    print(f"[INDEX] 保存 index：{path}", flush=True)
     old = read_json(path) or {}
 
     groups = ("answers", "articles", "pins")
@@ -587,7 +906,7 @@ def category_done(
 class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
-        print("[HTTP]", fmt % args)
+        return
 
     def send_json(self, status: int, data: dict):
         body = json.dumps(
@@ -751,6 +1070,7 @@ class Handler(BaseHTTPRequestHandler):
         # --------------------------------------------------------
 
         if path == "/api/index":
+            print("[API] 收到 index 保存请求", flush=True)
             index = data.get("index")
 
             if not isinstance(index, dict):
@@ -793,6 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/session/start":
             author = data.get("author")
+            print(f"[SESSION] 开始正文采集：{author}", flush=True)
 
             if not author:
                 self.send_json(
@@ -943,6 +1264,13 @@ class Handler(BaseHTTPRequestHandler):
                 data.get("published_at") or ""
             ).strip() or None
 
+            content_author = (
+                data.get("author") or author
+            ).strip() or author
+
+            stats = data.get("stats") or {}
+            resources = data.get("resources") or []
+
             html = data.get("html")
             content_html = data.get("content_html")
             content_text = data.get("content_text")
@@ -976,6 +1304,60 @@ class Handler(BaseHTTPRequestHandler):
                     title,
                     published_at,
                 )
+                asset_dir = directory / "assets" / "images"
+
+                print(
+                    f"[CONTENT] 保存 {item_type} {item_id}："
+                    f"{title or '(无标题)'}",
+                    flush=True,
+                )
+                print(
+                    f"[CONTENT] 正文长度：{len(str(content_text))}",
+                    flush=True,
+                )
+
+                write_text_atomic(
+                    directory / "raw.html",
+                    make_safe_html(html),
+                )
+
+                localized_body, localized_resources = localize_resources(
+                    content_html,
+                    resources,
+                    asset_dir,
+                )
+
+                final_content_html = build_content_html(
+                    title,
+                    content_author,
+                    published_at,
+                    stats,
+                    make_safe_html(localized_body),
+                )
+                final_content_md = build_content_markdown(
+                    title,
+                    content_author,
+                    published_at,
+                    stats,
+                    localized_body,
+                )
+
+                write_text_atomic(
+                    directory / "content.html",
+                    final_content_html,
+                )
+
+                write_text_atomic(
+                    directory / "content.md",
+                    final_content_md,
+                )
+
+                resources_info = build_resources_json(
+                    item_type,
+                    item_id,
+                    localized_resources,
+                )
+                write_json(directory / "resources.json", resources_info)
 
                 meta = {
                     "type": item_type,
@@ -983,33 +1365,17 @@ class Handler(BaseHTTPRequestHandler):
                     "url": url,
                     "title": title,
                     "published_at": published_at,
-                    "author": data.get("author") or author,
+                    "author": content_author,
+                    "stats": stats,
+                    "resource_file": "resources.json",
                     "status": "done",
                     "collected_at": now(),
                     "html_file": "raw.html",
                     "content_html_file": "content.html",
-                    "content_text_file": "content.txt",
+                    "content_md_file": "content.md",
                 }
 
-                write_text_atomic(
-                    directory / "raw.html",
-                    make_safe_html(html),
-                )
-
-                write_text_atomic(
-                    directory / "content.html",
-                    make_safe_html(content_html),
-                )
-
-                write_text_atomic(
-                    directory / "content.txt",
-                    content_text.strip(),
-                )
-
-                write_json(
-                    directory / "meta.json",
-                    meta,
-                )
+                write_json(directory / "meta.json", meta)
 
                 advance_current_task({
                     "type": item_type,
@@ -1017,6 +1383,10 @@ class Handler(BaseHTTPRequestHandler):
                 })
 
             except Exception as error:
+                print(
+                    f"[CONTENT FAIL] {item_type} {item_id}：{error}",
+                    flush=True,
+                )
                 self.send_json(
                     500,
                     {
@@ -1026,9 +1396,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            print(
-                f"[DONE] {item_type} {item_id} -> {directory}"
-            )
+            print(f"[DONE] {item_type} {item_id} -> {directory}", flush=True)
 
             self.send_json(
                 200,
@@ -1047,6 +1415,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/category":
             author = data.get("author")
+            print(f"[UNDERLINE] 保存请求：{author}", flush=True)
             category = data.get("category")
             html = data.get("html")
             url = data.get("url")
@@ -1114,6 +1483,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/profile":
             author = data.get("author")
+            print(f"[PROFILE] 保存用户主页：{author}", flush=True)
             html = data.get("html")
             url = data.get("url")
 

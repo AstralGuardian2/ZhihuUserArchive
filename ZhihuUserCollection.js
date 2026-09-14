@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎用户内容采集器
 // @namespace    https://example.com/
-// @version      0.8.0
+// @version      1.0.0
 // @description  采集知乎用户回答、文章、想法、划线和主页快照
 // @match        https://www.zhihu.com/people/*
 // @match        https://www.zhihu.com/question/*/answer/*
@@ -27,11 +27,11 @@
     };
 
     const KEYS = {
-        scan: 'zhihu_scan_state_v080',
-        task: 'zhihu_task_v080',
-        content: 'zhihu_content_v080',
-        profile: 'zhihu_profile_v080',
-        stop: 'zhihu_stop_v080'
+        scan: 'zhihu_scan_state_v100',
+        task: 'zhihu_task_v100',
+        content: 'zhihu_content_v100',
+        profile: 'zhihu_profile_v100',
+        stop: 'zhihu_stop_v100'
     };
 
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -372,6 +372,7 @@
     // 正文页面
     // ============================================================
 
+    /** 获取正文相关 DOM 根节点：答案取 RichContent-inner，想法取整个 RichContent 以包含图片区域。 */
     function getTaskContentRoot(type) {
         const selectors = {
             answer: [
@@ -386,17 +387,19 @@
                 '[itemprop="articleBody"]'
             ],
             pin: [
-                '.RichText',
-                '.ztext',
-                '.PostContent',
-                '[itemprop="text"]'
+                '.RichContent--hotCommentExpanded',
+                '.RichContent',
+                '.PinItem',
+                '[data-za-detail-view-element_name="Pin"]'
             ]
         };
 
         for (const selector of selectors[type] || []) {
             const element = document.querySelector(selector);
-
             if (element && element.innerText?.trim()) {
+                return element;
+            }
+            if (element && type === 'pin' && element.querySelector('img')) {
                 return element;
             }
         }
@@ -436,6 +439,238 @@
         }
 
         return null;
+    }
+
+    function getContentAuthor() {
+        const selectors = [
+            'meta[name="author"]',
+            'meta[itemprop="author"]',
+            'meta[property="article:author"]',
+            '.AuthorInfo-name',
+            '.AuthorInfo-name .UserLink-link',
+            '[data-za-detail-view-element_name="UserName"]'
+        ];
+
+        for (const selector of selectors) {
+            const element = document.querySelector(selector);
+            if (!element) continue;
+
+            const value =
+                element.getAttribute('content') ||
+                element.getAttribute('title') ||
+                element.innerText;
+
+            if (value?.trim()) {
+                return value.replace(/\s+/g, ' ').trim();
+            }
+        }
+
+        return null;
+    }
+
+    /** 规范化资源 URL，并过滤浏览器内部的 data/blob 资源。 */
+    function normalizeResourceUrl(value) {
+        if (!value) return null;
+
+        const raw = value.trim();
+        if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) {
+            return null;
+        }
+
+        try {
+            return new URL(raw, location.href).href;
+        } catch {
+            return null;
+        }
+    }
+
+    /** 根据 URL 后缀判断资源类型，普通图片统一记为 image。 */
+    function getResourceType(url) {
+        try {
+            const pathname = new URL(url).pathname.toLowerCase();
+            const match = pathname.match(/\.([a-z0-9]+)$/);
+            const ext = match?.[1] || '';
+
+            if (ext === 'gif') return 'gif';
+            if (ext === 'webp') return 'webp';
+            if (ext === 'apng') return 'apng';
+        } catch {}
+
+        return 'image';
+    }
+
+    /** 从一个 img 元素中选择知乎标记的原图 URL；仅在没有原图时才回退到实际加载地址。 */
+    function pickOriginalImageUrl(element) {
+        const preferredAttrs = [
+            'data-original',
+            'data-original-url',
+            'data-rawsrc',
+            'data-actualsrc',
+            'src'
+        ];
+
+        for (const attr of preferredAttrs) {
+            const url = normalizeResourceUrl(element.getAttribute(attr));
+            if (url) return url;
+        }
+
+        const srcset = element.getAttribute('srcset') || element.getAttribute('data-srcset');
+        if (srcset) {
+            const candidates = srcset
+                .split(',')
+                .map(part => part.trim().split(/\s+/)[0])
+                .map(normalizeResourceUrl)
+                .filter(Boolean);
+            return candidates[candidates.length - 1] || null;
+        }
+
+        return null;
+    }
+
+    /** 提取正文中的唯一图片资源；优先 data-original，避免同时下载缩略图、webp 和原图。 */
+    function extractResources(type) {
+        const root = getTaskContentRoot(type);
+        if (!root) return [];
+
+        const result = [];
+        const seen = new Set();
+
+        const add = (url) => {
+            if (!url) return;
+            const parsed = new URL(url, location.href);
+            const key = `${parsed.origin}${parsed.pathname}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            result.push({
+                url: parsed.href,
+                type: getResourceType(parsed.href)
+            });
+        };
+
+        root.querySelectorAll('img').forEach(image => {
+            add(pickOriginalImageUrl(image));
+        });
+
+        // 某些知乎懒加载图片只留在 noscript 中，再补扫一遍其中的原图。
+        for (const node of root.querySelectorAll('noscript')) {
+            const html = node.textContent || '';
+            const holder = document.createElement('div');
+            holder.innerHTML = html;
+            holder.querySelectorAll('img').forEach(image => {
+                add(pickOriginalImageUrl(image));
+            });
+        }
+
+        return result;
+    }
+
+    /** 定位当前正文所属的操作区，避免把页面其它回答的统计混入当前回答。 */
+    function getActionScope(type) {
+        const root = getTaskContentRoot(type);
+        if (!root) return document;
+
+        return root.closest(
+            '.ContentItem, [data-za-detail-view-element_name="Answer"], article, .PinItem'
+        ) || root.closest('.RichContent') || document;
+    }
+
+    /** 从文本中读取统计数字，支持普通数字以及“万/亿”。 */
+    function parseCount(text) {
+        const match = String(text || '').match(/(\d+(?:\.\d+)?)(万|亿)?/);
+        if (!match) return '0';
+        return `${match[1]}${match[2] || ''}`;
+    }
+
+    /** 优先使用 aria-label 中的数字；若 aria-label 只有“收藏/喜欢”等标签，则回退到按钮文字。 */
+    function getButtonCount(button) {
+        if (!button) return '0';
+
+        const aria = button.getAttribute('aria-label') || '';
+        const ariaMatch = aria.match(/\d+(?:\.\d+)?(?:万|亿)?/);
+        if (ariaMatch) return parseCount(ariaMatch[0]);
+
+        return parseCount(button.innerText || '');
+    }
+
+    /** 根据当前内容所属 ContentItem 的操作栏读取五项统计。知乎“反对”按钮通常不提供数量，因此无数字时记为 0。 */
+    function extractStats(type) {
+        const scope = getActionScope(type);
+        const action = scope.querySelector('.ContentItem-actions');
+        if (!action) {
+            return { upvotes: '0', downvotes: '0', comments: '0', favorites: '0', likes: '0' };
+        }
+
+        const buttons = [...action.querySelectorAll('button')];
+        const findButton = (predicate) => buttons.find(predicate);
+
+        const upvote = findButton(button => {
+            const aria = button.getAttribute('aria-label') || '';
+            return /赞同/.test(aria) || /\bVoteButton\b/.test(String(button.className)) && !/VoteButton--down/.test(String(button.className));
+        });
+        const downvote = findButton(button => {
+            const aria = button.getAttribute('aria-label') || '';
+            return /反对/.test(aria) || /VoteButton--down/.test(String(button.className));
+        });
+        const comment = findButton(button =>
+            /评论/.test(button.getAttribute('aria-label') || '') || /评论/.test(button.innerText || '')
+        );
+        const favorite = findButton(button => /收藏/.test(button.getAttribute('aria-label') || ''));
+        const like = findButton(button => /喜欢/.test(button.getAttribute('aria-label') || ''));
+
+        return {
+            upvotes: getButtonCount(upvote),
+            downvotes: getButtonCount(downvote),
+            comments: getButtonCount(comment),
+            favorites: getButtonCount(favorite),
+            likes: getButtonCount(like)
+        };
+    }
+
+    function parseCurrentAnswerId() {
+        const match = location.pathname.match(/\/answer\/(\d+)/);
+        return match ? match[1] : null;
+    }
+
+    function isolateCurrentAnswer(root) {
+        const answerId = parseCurrentAnswerId();
+        if (!answerId) return;
+
+        const answerNodes = root.querySelectorAll(
+            '[data-za-detail-view-element_name="Answer"]'
+        );
+
+        if (!answerNodes.length) return;
+
+        let current = null;
+
+        for (const node of answerNodes) {
+            const links = node.querySelectorAll('a[href*="/answer/"]');
+            if ([...links].some(link => link.href.includes(`/answer/${answerId}`))) {
+                current = node;
+                break;
+            }
+
+            const id =
+                node.getAttribute('data-id') ||
+                node.getAttribute('data-answer-id') ||
+                node.getAttribute('data-zop-referer');
+            if (id && String(id).includes(answerId)) {
+                current = node;
+                break;
+            }
+        }
+
+        if (!current) return;
+
+        for (const node of answerNodes) {
+            if (node !== current) node.remove();
+        }
+    }
+
+    function getSnapshotHtml() {
+        const root = cloneForSnapshot();
+        isolateCurrentAnswer(root);
+        return '<!DOCTYPE html>\n' + root.outerHTML;
     }
 
     function expandContent() {
@@ -512,29 +747,25 @@
         return root;
     }
 
-    function getSnapshotHtml() {
-        const root = cloneForSnapshot();
-
-        return '<!DOCTYPE html>\n' + root.outerHTML;
-    }
-
+    /** 复制正文节点并移除采集器脚本；想法额外去掉时间和操作栏，但保留图片区域。 */
     function getContentHtml(type) {
         const root = getTaskContentRoot(type);
-
-        if (!root) {
-            return '';
-        }
+        if (!root) return '';
 
         const clone = root.cloneNode(true);
-
-        clone.querySelectorAll(
-            '[data-zhihu-collector], script'
-        ).forEach(element => element.remove());
+        clone.querySelectorAll('[data-zhihu-collector], script, .ContentItem-actions, .ContentItem-time').forEach(element => element.remove());
 
         return clone.outerHTML;
     }
 
+    /** 提取干净的正文文本；想法只读取 RichContent-inner，避免把操作按钮文字算入正文。 */
     function getContentText(type) {
+        if (type === 'pin') {
+            const root = getTaskContentRoot(type);
+            const textRoot = root?.querySelector('.RichContent-inner') || root;
+            return textRoot?.innerText?.trim() || '';
+        }
+
         const root = getTaskContentRoot(type);
         return root?.innerText?.trim() || '';
     }
@@ -666,7 +897,11 @@
             state.phase === 'lineComments' &&
             /\/lineComments\/?$/.test(location.pathname)
         ) {
-            await captureLineComments(state.author);
+            const underlineSaved = await captureLineComments(state.author);
+
+            if (!underlineSaved) {
+                console.log('[UNDERLINE] failed，继续正文采集');
+            }
 
             if (!isStopped()) {
                 GM_deleteValue(KEYS.content);
@@ -725,6 +960,14 @@
         const html = getSnapshotHtml();
         const contentHtml = getContentHtml(task.type);
         const contentText = getContentText(task.type);
+        const title = getContentTitle();
+        const author = getContentAuthor();
+        const publishedAt = getPublishedAt();
+        const resources = extractResources(task.type);
+        const stats = extractStats(task.type);
+
+        console.log('[CONTENT] 正文长度：' + contentText.length);
+        console.log('[STATS]', stats);
 
         if (!html || !contentHtml || !contentText) {
             await skipTask(task, '❌ 未取得正文');
@@ -738,8 +981,11 @@
                 id: task.id,
                 url: task.url,
 
-                title: getContentTitle(),
-                published_at: getPublishedAt(),
+                title,
+                author,
+                published_at: publishedAt,
+                stats,
+                resources,
 
                 html,
                 content_html: contentHtml,
@@ -945,14 +1191,14 @@
             right: '16px',
             bottom: '16px',
             zIndex: '999999',
-            width: '310px',
-            padding: '14px',
+            width: '270px',
+            padding: '10px',
             background: '#fff',
             color: '#333',
             border: '1px solid #ccc',
             borderRadius: '10px',
             boxShadow: '0 4px 18px rgba(0,0,0,.2)',
-            fontSize: '14px',
+            fontSize: '12px',
             display: 'block'
         });
 
@@ -963,8 +1209,8 @@
                 align-items:center;
                 margin-bottom:10px;
             ">
-                <strong style="font-size:16px">
-                    知乎采集器 V0.8.0
+                <strong style="font-size:14px">
+                    知乎采集器 V0.8.3
                 </strong>
 
                 <button
@@ -989,7 +1235,7 @@
             </div>
 
             <button id="zhihu-scan" class="zhihu-action">
-                扫描用户，更新 index
+                扫描用户
             </button>
 
             <button id="zhihu-content" class="zhihu-action">
@@ -997,7 +1243,7 @@
             </button>
 
             <button id="zhihu-profile" class="zhihu-action">
-                采集用户主页快照
+                保存用户主页
             </button>
 
             <button id="zhihu-stop" class="zhihu-action">
@@ -1019,8 +1265,8 @@
             <style>
                 .zhihu-action {
                     width:100%;
-                    padding:8px;
-                    margin-bottom:6px;
+                    padding:6px;
+                    margin-bottom:4px;
                 }
             </style>
         `;
