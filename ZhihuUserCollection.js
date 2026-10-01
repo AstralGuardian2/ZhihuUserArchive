@@ -104,8 +104,7 @@
         return match ? decodeURIComponent(match[1]) : null;
     }
 
-    function getProfileUrl() {
-        const slug = getUserSlug();
+    function getProfileUrl(slug = getUserSlug()) {
         return slug
             ? `${location.origin}/people/${encodeURIComponent(slug)}`
             : null;
@@ -796,8 +795,7 @@
             await showSkipped(result.skipped);
 
             if (!result.task) {
-                setStatus('✅ 所有正文已经采集完成');
-                GM_deleteValue(KEYS.content);
+                await finishContentCollection(author);
                 return;
             }
 
@@ -806,6 +804,7 @@
             setStatus(`准备采集：${result.task.type} ${result.task.id}`);
             location.href = result.task.url;
         } catch (error) {
+            GM_deleteValue(KEYS.content);
             alert(`启动失败：${error.message}`);
         }
     }
@@ -864,26 +863,33 @@
             return;
         }
 
+        GM_setValue(KEYS.content, { author, phase: 'content' });
+        await startContentSession(author);
+    }
+
+    async function finishContentCollection(author) {
+        if (isStopped()) return;
+
         try {
             const check = await request(
                 'GET',
                 `/api/category/check?author=${encodeURIComponent(author)}&category=lineComments`
             );
 
-            if (!check.done) {
-                GM_setValue(KEYS.content, {
-                    author,
-                    phase: 'lineComments'
-                });
-
-                location.href = `${getProfileUrl()}/lineComments`;
+            if (check.done) {
+                GM_deleteValue(KEYS.content);
+                setStatus('✅ 正文和划线采集完成');
                 return;
             }
-        } catch {
-            // 检查失败时直接进入正文流程。
+        } catch (error) {
+            console.warn('[UNDERLINE] 检查失败，跳过：', error.message);
+            GM_deleteValue(KEYS.content);
+            setStatus('✅ 正文采集完成（划线检查失败，已跳过）');
+            return;
         }
 
-        await startContentSession(author);
+        GM_setValue(KEYS.content, { author, phase: 'lineComments' });
+        location.href = `${getProfileUrl(author)}/lineComments`;
     }
 
     async function resumeContentWorkflow() {
@@ -893,25 +899,29 @@
             return false;
         }
 
+        if (state.phase !== 'lineComments') {
+            return false;
+        }
+
         if (
-            state.phase === 'lineComments' &&
-            /\/lineComments\/?$/.test(location.pathname)
+            /\/lineComments\/?$/.test(location.pathname) &&
+            getUserSlug() === state.author
         ) {
             const underlineSaved = await captureLineComments(state.author);
 
             if (!underlineSaved) {
-                console.log('[UNDERLINE] failed，继续正文采集');
+                console.warn('[UNDERLINE] 保存失败，结束采集');
             }
 
-            if (!isStopped()) {
-                GM_deleteValue(KEYS.content);
-                await startContentSession(state.author);
-            }
+            if (!isStopped()) GM_deleteValue(KEYS.content);
 
             return true;
         }
 
-        return false;
+        console.warn('[UNDERLINE] 页面不存在或已重定向，跳过：', location.href);
+        GM_deleteValue(KEYS.content);
+        setStatus('✅ 正文采集完成（划线页lineComments不存在或已重定向，跳过）');
+        return true;
     }
 
     async function processCurrentTask() {
@@ -935,7 +945,7 @@
 
             if (!next.task) {
                 GM_deleteValue(KEYS.task);
-                setStatus('✅ 正文采集完成');
+                await finishContentCollection(GM_getValue(KEYS.content, {}).author);
                 return;
             }
 
@@ -1003,7 +1013,7 @@
             const next = await getNextTask();
 
             if (!next) {
-                setStatus('✅ 正文采集完成');
+                await finishContentCollection(GM_getValue(KEYS.content, {}).author);
                 return;
             }
 
@@ -1039,7 +1049,7 @@
             const next = await getNextTask();
 
             if (!next) {
-                setStatus('✅ 正文采集完成');
+                await finishContentCollection(GM_getValue(KEYS.content, {}).author);
                 return;
             }
 
@@ -1210,7 +1220,7 @@
                 margin-bottom:10px;
             ">
                 <strong style="font-size:14px">
-                    知乎采集器 V0.8.3
+                    知乎采集器
                 </strong>
 
                 <button
