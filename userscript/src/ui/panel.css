@@ -1,0 +1,374 @@
+#zhihu-archive-root {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2147483000;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #222;
+}
+
+#zhihu-archive-root * {
+    box-sizing: border-box;
+}
+
+.zc-fab {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    border: 1px solid #d7dde3;
+    background: #fff;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .16);
+    cursor: pointer;
+    user-select: none;
+    font-weight: 600;
+}
+
+#zhihu-archive-root.zc-collapsed .zc-fab {
+    display: flex;
+}
+
+#zhihu-archive-root.zc-collapsed .zc-panel {
+    display: none;
+}
+
+.zc-panel {
+    width: 280px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid #dfe4ea;
+    background: #fff;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+}
+
+.zc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.zc-head strong {
+    font-size: 14px;
+}
+
+.zc-icon {
+    border: 0;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    color: #666;
+    padding: 0 2px;
+}
+
+.zc-conn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    color: #555;
+}
+
+.zc-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #bbb;
+    flex: none;
+}
+
+.zc-dot.ok {
+    background: #2e9e44;
+}
+
+.zc-dot.bad {
+    background: #d64545;
+}
+
+.zc-conn-extra {
+    margin-bottom: 8px;
+    color: #b25d00;
+    background: #fff6e5;
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+
+.zc-field {
+    display: block;
+    margin-bottom: 8px;
+}
+
+.zc-label {
+    display: block;
+    color: #666;
+    margin-bottom: 2px;
+}
+
+.zc-input {
+    width: 100%;
+    padding: 5px 7px;
+    border: 1px solid #cfd8e3;
+    border-radius: 7px;
+    background: #fbfcfe;
+    color: #222;
+    font-family: inherit;
+    font-size: 12px;
+}
+
+.zc-cats-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 2px 0 4px;
+}
+
+.zc-link {
+    border: 0;
+    background: transparent;
+    color: #2f6fda;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    padding: 0;
+}
+
+.zc-cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-bottom: 8px;
+}
+
+.zc-cat {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+}
+
+.zc-stats {
+    margin-bottom: 8px;
+    padding: 5px 7px 4px;
+    border: 1px solid #e5eaf0;
+    border-radius: 7px;
+    background: #fbfcfd;
+}
+
+.zc-stats-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+}
+
+.zc-stat {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 1px 0;
+    color: #444;
+}
+
+.zc-stat-value {
+    color: #6b7480;
+    font-variant-numeric: tabular-nums;
+}
+
+.zc-stat-value.zc-ok {
+    color: #2e7d32;
+}
+
+.zc-progress {
+    margin-bottom: 10px;
+}
+
+.zc-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: #eef1f4;
+    overflow: hidden;
+}
+
+.zc-bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: #2f6fda;
+    transition: width .3s ease;
+}
+
+.zc-count {
+    margin-top: 4px;
+    color: #666;
+}
+
+.zc-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.zc-btn {
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid #cfd8e3;
+    border-radius: 7px;
+    background: #f7f9fc;
+    color: #222;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.zc-btn:hover:not(:disabled) {
+    background: #eef3fb;
+}
+
+.zc-btn:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+.zc-btn.zc-danger {
+    color: #b3261e;
+    border-color: #e7c3c0;
+    background: #fdf5f5;
+}
+
+.zc-advanced,
+.zc-logbox {
+    margin-bottom: 6px;
+}
+
+.zc-advanced summary,
+.zc-logbox summary {
+    cursor: pointer;
+    color: #666;
+    margin-bottom: 4px;
+    user-select: none;
+}
+
+.zc-advanced[open] summary,
+.zc-logbox[open] summary {
+    margin-bottom: 6px;
+}
+
+.zc-advanced .zc-btn {
+    margin-bottom: 4px;
+}
+
+.zc-status {
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: #f5f7fa;
+    color: #333;
+    word-break: break-word;
+    max-height: 72px;
+    overflow-y: auto;
+}
+
+.zc-log {
+    max-height: 132px;
+    overflow-y: auto;
+    background: #f7f8fa;
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11px;
+    color: #444;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.zc-log div {
+    padding: 1px 0;
+    border-bottom: 1px dashed #e4e8ec;
+}
+
+.zc-log div:last-child {
+    border-bottom: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+    #zhihu-archive-root {
+        color: #e6e6e6;
+    }
+
+    .zc-panel,
+    .zc-fab {
+        background: #23262a;
+        border-color: #3a3f45;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
+    }
+
+    .zc-btn {
+        background: #2b2f34;
+        border-color: #454b52;
+        color: #eee;
+    }
+
+    .zc-btn:hover:not(:disabled) {
+        background: #343a41;
+    }
+
+    .zc-btn.zc-danger {
+        background: #3a2626;
+        border-color: #6b4441;
+        color: #ff9f97;
+    }
+
+    .zc-status,
+    .zc-log {
+        background: #2b2f34;
+        color: #ddd;
+    }
+
+    .zc-bar {
+        background: #3a3f45;
+    }
+
+    .zc-conn {
+        color: #bbb;
+    }
+
+    .zc-conn-extra {
+        background: #3a3323;
+        color: #e2b96a;
+    }
+
+    .zc-input {
+        background: #2b2f34;
+        border-color: #454b52;
+        color: #eee;
+    }
+
+    .zc-label {
+        color: #bbb;
+    }
+
+    .zc-link {
+        color: #7aa7ef;
+    }
+
+    .zc-stats {
+        background: #262a2f;
+        border-color: #3a3f45;
+    }
+
+    .zc-stat {
+        color: #ddd;
+    }
+
+    .zc-stat-value {
+        color: #a8b0b9;
+    }
+
+    .zc-stat-value.zc-ok {
+        color: #7cc47f;
+    }
+}

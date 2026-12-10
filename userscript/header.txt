@@ -1,0 +1,18 @@
+// ==UserScript==
+// @name         知乎存档
+// @namespace    https://local.zhihu.archive/
+// @version      2.0.0
+// @description  把知乎内容保存为本地 Markdown（配合本地 Python 服务）
+// @match        https://www.zhihu.com/people/*
+// @match        https://www.zhihu.com/question/*
+// @match        https://zhuanlan.zhihu.com/p/*
+// @match        https://www.zhihu.com/p/*
+// @match        https://www.zhihu.com/pin/*
+// @run-at       document-end
+// @noframes
+// @grant        GM_xmlhttpRequest
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @grant        GM_deleteValue
+// @connect      127.0.0.1
+// ==/UserScript==

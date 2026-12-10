@@ -1,0 +1,13 @@
+{
+  "name": "zhihu-archive-userscript",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "node --test userscript/test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
