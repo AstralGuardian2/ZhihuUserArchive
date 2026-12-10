@@ -9,12 +9,21 @@
     color: #222;
 }
 
+#zhihu-archive-root.zc-dragging,
+#zhihu-archive-root.zc-dragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
+}
+
 #zhihu-archive-root * {
     box-sizing: border-box;
 }
 
 .zc-fab {
     display: none;
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
@@ -42,6 +51,22 @@
     border: 1px solid #dfe4ea;
     background: #fff;
     box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+    cursor: grab;
+}
+
+.zc-panel input,
+.zc-panel textarea,
+.zc-panel select,
+.zc-panel button,
+.zc-panel summary,
+.zc-panel a {
+    cursor: auto;
+}
+
+.zc-panel button,
+.zc-panel summary,
+.zc-panel a {
+    cursor: pointer;
 }
 
 .zc-head {
@@ -156,6 +181,23 @@
     border: 1px solid #e5eaf0;
     border-radius: 7px;
     background: #fbfcfd;
+}
+
+.zc-stats-box {
+    margin-bottom: 8px;
+}
+
+.zc-stats-box > summary {
+    cursor: pointer;
+    color: #666;
+    margin-bottom: 4px;
+    user-select: none;
+}
+
+.zc-stats-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 2px;
 }
 
 .zc-stats-head {
@@ -358,6 +400,10 @@
     .zc-stats {
         background: #262a2f;
         border-color: #3a3f45;
+    }
+
+    .zc-stats-box > summary {
+        color: #bbb;
     }
 
     .zc-stat {

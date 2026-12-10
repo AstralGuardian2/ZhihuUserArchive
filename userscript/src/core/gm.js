@@ -1,10 +1,12 @@
 export const KEYS = {
-    workflow: 'zhihu_archive_v3_workflow',
-    stop: 'zhihu_archive_v3_stop',
-    collapsed: 'zhihu_archive_v3_collapsed',
-    author: 'zhihu_archive_v3_author',
-    categories: 'zhihu_archive_v3_categories',
-    notice: 'zhihu_archive_v3_notice'
+    workflow: 'zhihu_archive_workflow',
+    stop: 'zhihu_archive_stop',
+    collapsed: 'zhihu_archive_collapsed',
+    statsOpen: 'zhihu_archive_stats_open',
+    panelPos: 'zhihu_archive_panel_pos',
+    author: 'zhihu_archive_author',
+    categories: 'zhihu_archive_categories',
+    notice: 'zhihu_archive_notice'
 };
 
 function store() {

@@ -13,6 +13,7 @@ import {
 } from '../zhihu/links.js';
 import { detectPageState, getSnapshotHtml, waitForContent } from '../zhihu/page.js';
 import {
+    hasEmptyMarker,
     hasEndMarker,
     isLoadingIndicator,
     isNetworkIdle,
@@ -87,7 +88,7 @@ export async function startSession(action) {
             if (missing.length) {
                 setBusy(false);
                 setStatus(
-                    `请先点「扫描列表」：${missing.map(labelOf).join('、')}`
+                    `请先点「扫描」：${missing.map(labelOf).join('、')}`
                 );
                 return;
             }
@@ -199,12 +200,10 @@ async function runTask(task) {
     if (task.url && !samePage(task.url)) {
         const previous = workflow.nav;
 
-        // 同一个任务连续跳两次还没到位：不再死循环，直接报错。
+        // 同一个任务连续跳两次还没到位：不再死循环，跳过它继续下一个。
         if (previous && previous.url === task.url && Date.now() - previous.at < 60000) {
-            clearWorkflow();
-            setBusy(false);
-            setProgress(null);
-            setStatus(`打不开任务页面：${task.url}`);
+            setStatus(`打不开，跳过：${task.url}`);
+            await skipTask(task, 'page_not_ready', '页面打不开');
             return;
         }
 
@@ -267,7 +266,9 @@ async function finishSession(progress, author, reason) {
     }
 
     const message = progress
-        ? `完成：共 ${progress.total} 条，失败 ${progress.failed} 条`
+        ? (progress.total
+            ? `完成：共 ${progress.total} 条，失败 ${progress.failed} 条`
+            : '没有需要保存的内容')
         : '任务完成';
 
     finish(message);
@@ -311,18 +312,18 @@ async function scanCategory(task) {
         const before = seen.size;
         scrollToBottom();
 
-        // 第一信号：新条目出现 / 到底标记。这一层不等网络空闲，快。
+        // 第一信号：新条目出现 / 到底标记 / 空列表提示。这一层不等网络空闲，快。
         const grew = await waitFor(
             () => {
                 collect();
-                return seen.size > before || hasEndMarker();
+                return seen.size > before || hasEndMarker() || hasEmptyMarker();
             },
             { timeout: CONFIG.growWait, quiet: 120, stopped: isStopped }
         );
 
         collect();
 
-        if (hasEndMarker()) {
+        if (hasEndMarker() || hasEmptyMarker()) {
             complete = true;
             break;
         }
@@ -372,15 +373,19 @@ async function scanCategory(task) {
 
     const items = [...seen.entries()].map(([id, url]) => ({ id, url }));
 
-    if (complete) {
-        setStatus(`${task.label}：${items.length} 条`);
-    } else {
-        setStatus(`注意：${task.label}列表可能没有加载完（${items.length} 条）`);
+    if (!complete && !items.length) {
+        await skipTask(task, 'page_not_ready', '列表没有加载出来');
+        return;
     }
 
-    if (!items.length) {
-        await skipTask(task, 'empty', '列表没有扫描到条目');
-        return;
+    if (complete) {
+        setStatus(
+            items.length
+                ? `${task.label}：${items.length} 条`
+                : `${task.label}：还没有内容`
+        );
+    } else {
+        setStatus(`注意：${task.label}列表可能没有加载完（${items.length} 条）`);
     }
 
     try {
@@ -475,7 +480,7 @@ async function skipTask(task, reason, detail) {
             reason,
             detail,
             html: task.kind === 'item' && reason === 'parse_failed'
-                ? getSnapshotHtml()
+                ? getSnapshotHtml(task.type)
                 : undefined
         });
     } catch (error) {
@@ -495,6 +500,13 @@ async function skipTask(task, reason, detail) {
 // ------------------------------------------------------------
 
 async function captureSnapshot(task) {
+    const state = detectPageState();
+
+    if (state !== 'ok') {
+        await skipTask(task, state, '页面状态异常');
+        return;
+    }
+
     const settled = await waitFor(
         () => (document.body?.innerText || '').trim().length > 100 && isNetworkIdle(800),
         { timeout: 15000, quiet: 400, stopped: isStopped }

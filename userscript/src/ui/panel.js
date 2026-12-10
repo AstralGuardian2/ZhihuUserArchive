@@ -61,20 +61,22 @@ function template() {
     </div>
     <div class="zc-cats">${categories}</div>
 
-    <div class="zc-stats">
-        <div class="zc-stats-head">
-            <span class="zc-label">${S.stats}</span>
-            <button class="zc-link" type="button" data-action="refresh-stats">${S.refresh}</button>
-        </div>
-        <div class="zc-stats-body"></div>
-    </div>
-
     <div class="zc-actions">
         <button class="zc-btn" type="button" data-action="scan">${S.scan}</button>
         <button class="zc-btn" type="button" data-action="save">${S.save}</button>
         <button class="zc-btn" type="button" data-action="single">${S.single}</button>
         <button class="zc-btn zc-danger" type="button" data-action="stop">${S.stop}</button>
     </div>
+
+    <details class="zc-stats-box" open>
+        <summary>${S.stats}</summary>
+        <div class="zc-stats">
+            <div class="zc-stats-body"></div>
+            <div class="zc-stats-foot">
+                <button class="zc-link" type="button" data-action="refresh-stats">${S.refresh}</button>
+            </div>
+        </div>
+    </details>
 
     <div class="zc-progress" hidden>
         <div class="zc-bar"><i></i></div>
@@ -115,10 +117,14 @@ export function mountPanel(handlers) {
     const authorInput = root.querySelector('.zc-user');
     const pathInput = root.querySelector('.zc-path');
     const statsBody = root.querySelector('.zc-stats-body');
+    const statsBox = root.querySelector('.zc-stats-box');
     const toggleAll = root.querySelector('[data-action="toggle-all"]');
     const checkboxes = [...root.querySelectorAll('.zc-cats input')];
 
     const buttons = [...root.querySelectorAll('[data-action]')];
+
+    statsBox.open = read(KEYS.statsOpen, true) !== false;
+    statsBox.addEventListener('toggle', () => write(KEYS.statsOpen, statsBox.open));
 
     const renderStats = stats => {
         const rows = CATEGORIES.map(category => {
@@ -176,6 +182,10 @@ export function mountPanel(handlers) {
     const setCollapsed = collapsed => {
         root.classList.toggle('zc-collapsed', collapsed);
         write(KEYS.collapsed, collapsed);
+
+        if (!collapsed) {
+            window.requestAnimationFrame(restorePosition);
+        }
     };
 
     const applyCategories = () => {
@@ -310,6 +320,104 @@ export function mountPanel(handlers) {
     });
 
     document.body.append(root);
+
+    // ---------------- 位置与拖动 ----------------
+    const savedPos = read(KEYS.panelPos, null);
+    let userPositioned = Boolean(
+        savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top)
+    );
+    let position = null;
+    let drag = null;
+
+    const clamp = (left, top) => {
+        const rect = root.getBoundingClientRect();
+        const width = rect.width || 280;
+        const height = Math.min(rect.height || 0, window.innerHeight);
+
+        return {
+            left: Math.min(Math.max(0, left), Math.max(0, window.innerWidth - width)),
+            top: Math.min(Math.max(0, top), Math.max(0, window.innerHeight - height))
+        };
+    };
+
+    const applyPosition = (left, top) => {
+        const pos = clamp(left, top);
+        root.style.left = `${pos.left}px`;
+        root.style.top = `${pos.top}px`;
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        return pos;
+    };
+
+    const dock = () => {
+        const rect = root.getBoundingClientRect();
+        position = applyPosition(
+            window.innerWidth - rect.width - 16,
+            window.innerHeight - rect.height - 16
+        );
+    };
+
+    const restorePosition = () => {
+        if (root.classList.contains('zc-collapsed')) {
+            return;
+        }
+
+        if (userPositioned && (position || savedPos)) {
+            const target = position || savedPos;
+            position = applyPosition(target.left, target.top);
+            return;
+        }
+
+        dock();
+    };
+
+    const INTERACTIVE = 'input, textarea, select, button, summary, a, label';
+
+    panel.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        if (event.target.closest(INTERACTIVE)) return;
+
+        const rect = root.getBoundingClientRect();
+        drag = {
+            offsetX: event.clientX - rect.left,
+            offsetY: event.clientY - rect.top
+        };
+        root.classList.add('zc-dragging');
+        event.preventDefault();
+    });
+
+    window.addEventListener('pointermove', event => {
+        if (!drag) return;
+
+        position = applyPosition(
+            event.clientX - drag.offsetX,
+            event.clientY - drag.offsetY
+        );
+    });
+
+    window.addEventListener('pointerup', () => {
+        if (!drag) return;
+
+        drag = null;
+        root.classList.remove('zc-dragging');
+        userPositioned = true;
+
+        if (position) {
+            write(KEYS.panelPos, position);
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (root.classList.contains('zc-collapsed')) return;
+
+        if (userPositioned && position) {
+            position = applyPosition(position.left, position.top);
+        } else {
+            dock();
+        }
+    });
+
+    window.requestAnimationFrame(restorePosition);
 
     instance = {
         root,

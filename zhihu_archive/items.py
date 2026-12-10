@@ -22,7 +22,7 @@ from pathlib import Path
 from . import VERSION, config, log, paths, storage
 from .render import document
 from .resources import download_resource, localize_resources, rewrite_images
-from .sanitize import make_safe_html
+from .sanitize import make_raw_html
 from .text import clean_text, local_iso, normalize_stats, now, safe_name
 from .types import (
     CATEGORY_ORDER,
@@ -248,7 +248,7 @@ def save_item(
     )
 
     # 整页快照里的正文图片同样换成本地文件，避免懒加载导致 raw.html 出现空白图。
-    raw_html = rewrite_images(payload["page_html"], records)
+    raw_html = rewrite_images(payload["page_html"], records, keep_layout=True)
 
     meta = {
         "schema": config.META_SCHEMA,
@@ -278,7 +278,7 @@ def save_item(
     }
 
     storage.write_text_atomic(target / note_name, document.build_note(meta, body_html))
-    storage.write_text_atomic(target / "raw.html", make_safe_html(raw_html))
+    storage.write_text_atomic(target / "raw.html", make_raw_html(raw_html))
     storage.write_json(target / "meta.json", meta)
 
     # 改名后清掉旧笔记，保证一个目录只有一份 .md。
@@ -319,7 +319,7 @@ def save_snapshot(author: str, category: str, url: str, html: str) -> dict:
     directory = target.parent
     directory.mkdir(parents=True, exist_ok=True)
 
-    storage.write_text_atomic(target, make_safe_html(html))
+    storage.write_text_atomic(target, make_raw_html(html))
     storage.write_json(directory / "meta.json", {
         "schema": config.META_SCHEMA,
         "app_version": VERSION,
@@ -374,7 +374,7 @@ def save_failure_snapshot(author: str, item_type: str, item_id: str, html: str) 
     )
 
     try:
-        storage.write_text_atomic(target, make_safe_html(html))
+        storage.write_text_atomic(target, make_raw_html(html))
         return target.name
     except OSError as error:
         log.warn("FAILED", f"快照写入失败：{error}")

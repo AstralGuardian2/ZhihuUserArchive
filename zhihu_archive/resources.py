@@ -44,7 +44,12 @@ _LAZY_ATTRS = (
     "data-rawwidth",
     "data-rawheight",
     "class",
+    "width",
+    "height",
 )
+# 整页快照要保留排版相关的 class/尺寸，只去掉懒加载属性。
+_LAYOUT_ATTRS = ("class", "width", "height")
+_RAW_STRIP_ATTRS = tuple(attr for attr in _LAZY_ATTRS if attr not in _LAYOUT_ATTRS)
 
 
 # ------------------------------------------------------------
@@ -161,13 +166,40 @@ def _strip_attrs(tag: str, names) -> str:
     return tag
 
 
-def rewrite_images(html: str, records: list[dict]) -> str:
-    """把能对上资源的图片换成本地路径；对不上的 data: 占位图删掉。"""
+def _strip_lazy_class(tag: str) -> str:
+    """知乎图片常带 class="... lazy"；快照里脚本不跑，留着可能一直不显示。"""
+    value = _get_attr(tag, "class")
+
+    if not value:
+        return tag
+
+    tokens = [token for token in value.split() if token.lower() != "lazy"]
+
+    if len(tokens) == len(value.split()):
+        return tag
+
+    if not tokens:
+        return _strip_attrs(tag, ("class",))
+
+    return _set_attr(tag, "class", " ".join(tokens))
+
+
+def rewrite_images(html: str, records: list[dict], *, keep_layout: bool = False) -> str:
+    """把能对上资源的图片换成本地路径；对不上的 data: 占位图删掉。
+
+    keep_layout=True 时保留 class / width / height，整页快照的排版不至于散掉。
+    """
     local: dict[str, str] = {}
 
     for record in records:
         if record.get("status") == "ok":
             local[record["url"]] = record["file"]
+
+    strip = _RAW_STRIP_ATTRS if keep_layout else _LAZY_ATTRS
+
+    def clean(tag: str) -> str:
+        tag = _strip_attrs(tag, strip)
+        return _strip_lazy_class(tag) if keep_layout else tag
 
     html = _NOSCRIPT_RE.sub("", html)
 
@@ -183,13 +215,13 @@ def rewrite_images(html: str, records: list[dict]) -> str:
         ):
             if value and value in local:
                 tag = _set_attr(tag, "src", local[value])
-                return _strip_attrs(tag, _LAZY_ATTRS)
+                return clean(tag)
 
         # 没下载成功：保留远程地址；纯占位图直接丢掉。
         if src.startswith(("data:", "blob:")):
             return ""
 
-        return _strip_attrs(tag, _LAZY_ATTRS)
+        return clean(tag)
 
     return _IMG_RE.sub(replace, html)
 

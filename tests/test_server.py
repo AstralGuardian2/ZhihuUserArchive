@@ -70,7 +70,7 @@ class ServerTest(DataDirTestCase):
     def test_health(self):
         body = self.call("GET", "/api/health")
         self.assertTrue(body["ok"])
-        self.assertEqual(body["app_version"], "2.0.0")
+        self.assertEqual(body["app_version"], "2.0.1")
         self.assertEqual(body["data_dir"], str(self.tmp))
 
     def test_settings(self):
@@ -186,6 +186,28 @@ class ServerTest(DataDirTestCase):
 
         self.assertFalse(stats["categories"]["articles"]["scanned"])
         self.assertEqual(stats["categories"]["profile"]["saved"], 0)
+
+    def test_scan_empty_category_is_recorded(self):
+        """没有内容的分类（比如一篇文章都没有）也要记下“已扫描”。"""
+        started = self.call("POST", "/api/session/start", {
+            "author": "tester", "action": "scan", "categories": ["articles"],
+        })
+
+        self.call("POST", "/api/scan", {
+            "session_id": started["session_id"],
+            "category": "articles",
+            "items": [],
+        })
+
+        stats = self.call("GET", "/api/stats?author=tester")
+        self.assertTrue(stats["categories"]["articles"]["scanned"])
+        self.assertEqual(stats["categories"]["articles"]["total"], 0)
+
+        # 扫描过之后可以正常发起存档（没有条目，直接结束）
+        saved = self.call("POST", "/api/session/start", {
+            "author": "tester", "action": "save", "categories": ["articles"],
+        })
+        self.assertIsNone(saved["task"])
 
     def test_skip_records_failure(self):
         self.write_index(answers=[self.answer_item("1001")])

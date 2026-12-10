@@ -1,33 +1,96 @@
 import { CONFIG } from '../core/config.js';
-import { expandContent, hasExpandButton, isNetworkIdle, waitFor } from '../core/dom.js';
+import { isNetworkIdle, waitFor } from '../core/dom.js';
 import { getType } from './types/index.js';
 
 const ANSWER_ID = /\/answer\/(\d+)/;
+const ANSWER_ITEM_SELECTOR =
+    '[data-za-detail-view-element_name="Answer"], .AnswerItem, .ContentItem';
 
 function currentAnswerId() {
     const match = location.pathname.match(ANSWER_ID);
     return match ? match[1] : null;
 }
 
-/** 问题页里可能同时挂多个回答，按链接/zop 找当前这一条。 */
-function findAnswerContainer(answerId) {
-    const nodes = document.querySelectorAll(
-        '[data-za-detail-view-element_name="Answer"], .AnswerItem, .ContentItem'
-    );
-
-    for (const node of nodes) {
-        if (node.querySelector(`a[href*="/answer/${answerId}"]`)) {
-            return node;
+function answerItems(scope) {
+    return [...scope.querySelectorAll(ANSWER_ITEM_SELECTOR)].filter(node => {
+        if (node.querySelector('a[href*="/answer/"]')) {
+            return true;
         }
 
-        const zop = `${node.getAttribute('data-zop') || ''} ${node.getAttribute('data-za-extra-module') || ''}`;
+        const zop = String(node.getAttribute('data-zop') || '');
+        return /"type"\s*:\s*"Answer"/.test(zop) || zop.includes('"itemId"');
+    });
+}
 
-        if (zop.includes(answerId)) {
-            return node;
+function isCurrentAnswerItem(node, answerId) {
+    if (node.querySelector(`a[href*="/answer/${answerId}"]`)) {
+        return true;
+    }
+
+    const zop = `${node.getAttribute('data-zop') || ''} ${node.getAttribute('data-za-extra-module') || ''}`;
+    return zop.includes(answerId);
+}
+
+/** 问题页里可能同时挂多个回答，按链接/zop 找当前这一条（取最内层匹配）。 */
+function findAnswerContainer(answerId) {
+    let found = null;
+
+    for (const node of answerItems(document)) {
+        if (isCurrentAnswerItem(node, answerId)) {
+            found = node;
         }
     }
 
-    return null;
+    return found;
+}
+
+// ------------------------------------------------------------
+// 克隆树定位：整页快照只留当前这一条回答
+// ------------------------------------------------------------
+
+function nodePath(node) {
+    const path = [];
+    let current = node;
+
+    while (current?.parentElement) {
+        path.unshift([...current.parentElement.children].indexOf(current));
+        current = current.parentElement;
+    }
+
+    return path;
+}
+
+function resolvePath(root, path) {
+    let node = root;
+
+    for (const index of path) {
+        node = node?.children?.[index];
+
+        if (!node) {
+            return null;
+        }
+    }
+
+    return node;
+}
+
+function isolateAnswer(clone) {
+    const answerId = currentAnswerId();
+    if (!answerId) return;
+
+    const target = findAnswerContainer(answerId);
+    if (!target) return;
+
+    const targetClone = resolvePath(clone, nodePath(target));
+    if (!targetClone) return;
+
+    for (const item of answerItems(clone)) {
+        if (item === targetClone || item.contains(targetClone) || targetClone.contains(item)) {
+            continue;
+        }
+
+        item.remove();
+    }
 }
 
 /** 正文根节点。想法在没有文字时以图片为准。 */
@@ -255,14 +318,44 @@ export function getContentHtml(type) {
     return clone.outerHTML;
 }
 
-export function getSnapshotHtml() {
+export function getSnapshotHtml(type) {
     const root = document.documentElement.cloneNode(true);
+
+    // 先在“完整结构”的克隆里定位并精简，避免面板节点影响路径。
+    if (type === 'answer') {
+        isolateAnswer(root);
+    }
 
     root
         .querySelectorAll('[data-zhihu-collector], #zhihu-archive-root')
         .forEach(node => node.remove());
 
     return '<!DOCTYPE html>\n' + root.outerHTML;
+}
+
+const EDIT_REASON_TITLE = '为什么修改问题';
+
+/**
+ * 知乎的“修改问题”理由弹窗有时只把 React 状态置为关闭，DOM 却留在页面上，
+ * 点关闭也去不掉。这里在回答页上把这种残留弹窗直接移除。
+ */
+export function cleanupEditModal() {
+    if (!/^\/question\/\d+\/answer\/\d+/.test(location.pathname)) {
+        return false;
+    }
+
+    let removed = false;
+
+    for (const modal of [...document.querySelectorAll('.Modal-wrapper')]) {
+        if (!(modal.innerText || '').includes(EDIT_REASON_TITLE)) {
+            continue;
+        }
+
+        modal.remove();
+        removed = true;
+    }
+
+    return removed;
 }
 
 // ------------------------------------------------------------
@@ -283,18 +376,93 @@ export function contentReady(type) {
     return type === 'pin' || Boolean(getContentTitle());
 }
 
+function isShown(element) {
+    if (!element) {
+        return false;
+    }
+
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+}
+
+/** 按钮文字：去掉零宽字符，避免“​显示全部”“​13 条评论”匹配不上。 */
+function buttonText(element) {
+    return (element.innerText || '')
+        .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/** 回答页：把问题描述点开一次（只点“显示全部”）。 */
+function expandQuestionDetail() {
+    const button = document.querySelector('.QuestionRichText-more');
+
+    if (button && isShown(button)) {
+        button.click();
+        return true;
+    }
+
+    for (const element of document.querySelectorAll('.QuestionHeader button')) {
+        if (buttonText(element).startsWith('显示全部') && isShown(element)) {
+            element.click();
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** 回答页：点开“N 条评论”，让评论一起进快照。 */
+function expandAnswerComments() {
+    const answerId = currentAnswerId();
+    const card = answerId ? findAnswerContainer(answerId) : null;
+
+    if (!card) {
+        return false;
+    }
+
+    for (const element of card.querySelectorAll('button')) {
+        const match = buttonText(element).match(/^(\d[\d,]*)\s*条评论$/);
+
+        if (!match || !isShown(element)) {
+            continue;
+        }
+
+        if (Number(match[1].replace(/,/g, '')) <= 0) {
+            continue;
+        }
+
+        element.click();
+        return true;
+    }
+
+    return false;
+}
+
 /**
- * 等正文出现并展开完成。
+ * 等正文出现。
  *
- * 判定依据：正文节点有文字、标题在、没有“阅读全文”这类按钮；
- * 时间（CONFIG.waitTimeout）只是兜底，超时会显式返回 false，由调用方记失败。
+ * 打开 URL 时正文已经是完整的，不再点“展开/阅读全文”；
+ * 回答页额外点一次问题的“显示全部”和“N 条评论”。
  */
 export async function waitForContent(type, stopped) {
-    const truncated = hasExpandButton();
+    cleanupEditModal();
+
+    let showAll = false;
+    let comments = false;
 
     const ready = await waitFor(
         () => {
-            expandContent();
+            if (type === 'answer') {
+                if (!showAll) {
+                    showAll = expandQuestionDetail();
+                }
+
+                if (!comments) {
+                    comments = expandAnswerComments();
+                }
+            }
+
             return contentReady(type);
         },
         { timeout: CONFIG.waitTimeout, quiet: CONFIG.quiet, stopped }
@@ -304,13 +472,21 @@ export async function waitForContent(type, stopped) {
         return false;
     }
 
-    if (truncated) {
-        await waitFor(
-            () => !hasExpandButton() && isNetworkIdle(800),
-            { timeout: 10000, quiet: CONFIG.quiet, stopped }
+    if (comments) {
+        const shown = await waitFor(
+            () => document.querySelectorAll('.CommentContent, .CommentItem').length > 0,
+            { timeout: 3000, quiet: 250, stopped }
         );
+
+        if (shown) {
+            await waitFor(
+                () => isNetworkIdle(600),
+                { timeout: 3000, quiet: 200, stopped }
+            );
+        }
     }
 
+    cleanupEditModal();
     return true;
 }
 

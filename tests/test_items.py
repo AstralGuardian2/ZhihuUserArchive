@@ -87,8 +87,9 @@ class SaveItemTest(DataDirTestCase):
                 body_html=body_with_image(url),
                 resources=[{"url": url, "type": "image"}],
                 html=(
-                    '<html><body><p>快照</p>'
-                    f'<img src="data:image/svg+xml;utf8,<svg></svg>" data-original="{url}">'
+                    '<html><head><title>快照</title></head><body><p>快照</p>'
+                    f'<img class="origin_image lazy" width="1179" '
+                    f'src="data:image/svg+xml;utf8,<svg></svg>" data-original="{url}">'
                     "</body></html>"
                 ),
             ),
@@ -97,8 +98,20 @@ class SaveItemTest(DataDirTestCase):
 
         raw = (Path(result["path"]) / "raw.html").read_text(encoding="utf-8")
 
+        # 图片换成本地文件，保留排版属性，并补上自适应样式
         self.assertIn("assets/images/img-", raw)
         self.assertNotIn(url, raw)
+        self.assertIn('class="origin_image"', raw)
+        self.assertNotIn("lazy", raw)
+        self.assertIn('width="1179"', raw)
+        self.assertIn("zhihu-archive-raw-style", raw)
+        # 头像、表情、徽章、送礼物用户头像也要有尺寸约束
+        self.assertIn("img.Avatar", raw)
+        self.assertIn("AppHeader-profileAvatar", raw)
+        self.assertIn("img.sticker", raw)
+        self.assertIn("88ceefae", raw)
+        self.assertIn(".Reward-User-avatar img", raw)
+        self.assertIn("img.em", raw)
 
     def test_frontmatter_and_body(self):
         result = items.save_item("tester", item_payload(), download=fake_download)

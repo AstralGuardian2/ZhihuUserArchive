@@ -20,4 +20,4 @@ export const CONFIG = {
 };
 
 export const SCRIPT_VERSION =
-    (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.0.0';
+    (typeof GM_info !== 'undefined' && GM_info?.script?.version) || '2.0.1';

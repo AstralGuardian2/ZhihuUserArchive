@@ -359,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(
                     409,
                     "not_scanned",
-                    "请先扫描列表：" + "、".join(label_of(category) for category in missing),
+                    "请先扫描：" + "、".join(label_of(category) for category in missing),
                 )
 
         session = queue.create_session(

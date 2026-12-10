@@ -30,8 +30,8 @@ export const S = {
     notSaved: '未存档',
     statItem: (total, saved) => `扫描 ${total} · 存档 ${saved}`,
 
-    scan: '扫描列表',
-    save: '存档选中',
+    scan: '扫描',
+    save: '存档',
     single: '保存当前页',
     stop: '停止',
     log: '日志',
@@ -41,7 +41,7 @@ export const S = {
         `已完成 ${progress.completed} / ${progress.total}` +
         (progress.failed ? ` · 失败 ${progress.failed}` : ''),
     stage: {
-        scan: '扫描列表',
+        scan: '扫描',
         collect: '采集正文'
     },
     found: count => `已发现 ${count} 条`

@@ -112,11 +112,18 @@ export function isNetworkIdle(ms = CONFIG.networkIdle) {
 // ------------------------------------------------------------
 
 const END_MARKERS = /没有更多了|已经到底了|没有更多内容|到底了|已经没有了/;
+const EMPTY_MARKERS = /还没有(?:发布)?(?:过)?(?:文章|回答|想法|内容)|暂无内容|空空如也/;
 const LOADING_TEXT = /正在加载|加载中|请稍候/;
 
 export function hasEndMarker() {
     const text = document.body?.innerText || '';
     return END_MARKERS.test(text);
+}
+
+/** 空列表：页面直接写着“还没有文章”之类。 */
+export function hasEmptyMarker() {
+    const text = document.body?.innerText || '';
+    return EMPTY_MARKERS.test(text);
 }
 
 function isVisible(node) {
@@ -149,36 +156,3 @@ export function scrollToBottom() {
     window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
-// ------------------------------------------------------------
-// 正文展开
-// ------------------------------------------------------------
-
-const EXPAND_PATTERNS = [/阅读全文/, /展开全文/, /展开回答/, /^展开$/];
-
-export function expandContent() {
-    for (const element of document.querySelectorAll('button, a')) {
-        const text = element.innerText?.replace(/\s+/g, ' ').trim();
-
-        if (!text || !EXPAND_PATTERNS.some(pattern => pattern.test(text))) {
-            continue;
-        }
-
-        try {
-            element.click();
-        } catch {
-            /* 忽略点击失败 */
-        }
-    }
-}
-
-export function hasExpandButton() {
-    for (const element of document.querySelectorAll('button, a')) {
-        const text = element.innerText?.replace(/\s+/g, ' ').trim();
-
-        if (text && EXPAND_PATTERNS.some(pattern => pattern.test(text))) {
-            return true;
-        }
-    }
-
-    return false;
-}

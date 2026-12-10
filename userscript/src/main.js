@@ -7,11 +7,15 @@ import { setAuthorInput, setDataDir } from './core/uiState.js';
 import { mountPanel } from './ui/panel.js';
 import { currentAuthor, resumeSession, startSession, stopSession } from './flows/session.js';
 import { saveCurrentPage } from './flows/single.js';
+import { cleanupEditModal } from './zhihu/page.js';
 import { detectAuthorSlug } from './zhihu/links.js';
 
 trackNetwork();
 
+let statsRequest = 0;
+
 async function refreshStats(panel) {
+    const token = ++statsRequest;
     const author = currentAuthor();
 
     if (!author) {
@@ -21,9 +25,17 @@ async function refreshStats(panel) {
 
     try {
         const stats = await get(`/api/stats?${query({ author })}`);
+
+        // 响应回来时用户已经切换，丢弃过期结果。
+        if (token !== statsRequest || currentAuthor() !== author) {
+            return;
+        }
+
         panel.setStats(stats);
     } catch {
-        panel.setStats(null);
+        if (token === statsRequest) {
+            panel.setStats(null);
+        }
     }
 }
 
@@ -109,6 +121,14 @@ async function main() {
     await refreshStats(panel);
     window.setInterval(() => refreshStats(panel), 3000);
 
+    // 知乎的“修改问题”理由弹窗可能卡在页面上关不掉，回答页上直接清掉。
+    cleanupEditModal();
+    window.setInterval(() => {
+        if (cleanupEditModal()) {
+            setStatus('已移除异常的“修改问题”弹窗');
+        }
+    }, 2000);
+
     try {
         if (await resumeSession()) return;
     } catch (error) {
@@ -126,14 +146,17 @@ function watchAuthor(panel) {
 
         lastPath = location.pathname;
 
-        if (!/^\/people\//.test(lastPath)) return;
+        if (/^\/people\//.test(lastPath)) {
+            const slug = detectAuthorSlug();
 
-        const slug = detectAuthorSlug();
+            if (slug) {
+                panel.setAuthor(slug);
+                setAuthorInput(slug);
+            }
+        }
 
-        if (!slug) return;
-
-        panel.setAuthor(slug);
-        setAuthorInput(slug);
+        // 用户变了，统计立刻跟着换（不等下一次轮询）。
+        refreshStats(panel);
     }, 1000);
 }
 

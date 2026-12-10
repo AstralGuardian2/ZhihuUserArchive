@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎存档
 // @namespace    https://local.zhihu.archive/
-// @version      2.0.0
+// @version      2.0.1
 // @description  把知乎内容保存为本地 Markdown（配合本地 Python 服务）
 // @match        https://www.zhihu.com/people/*
 // @match        https://www.zhihu.com/question/*
@@ -34,7 +34,7 @@
     retryDelays: [1500, 3e3],
     maxLogLines: 40
   };
-  var SCRIPT_VERSION = typeof GM_info !== "undefined" && GM_info?.script?.version || "2.0.0";
+  var SCRIPT_VERSION = typeof GM_info !== "undefined" && GM_info?.script?.version || "2.0.1";
 
   // userscript/src/core/api.js
   var API_BASE = "http://127.0.0.1:8765";
@@ -194,10 +194,15 @@
     return Date.now() - lastResourceAt >= ms;
   }
   var END_MARKERS = /没有更多了|已经到底了|没有更多内容|到底了|已经没有了/;
+  var EMPTY_MARKERS = /还没有(?:发布)?(?:过)?(?:文章|回答|想法|内容)|暂无内容|空空如也/;
   var LOADING_TEXT = /正在加载|加载中|请稍候/;
   function hasEndMarker() {
     const text = document.body?.innerText || "";
     return END_MARKERS.test(text);
+  }
+  function hasEmptyMarker() {
+    const text = document.body?.innerText || "";
+    return EMPTY_MARKERS.test(text);
   }
   function isVisible(node) {
     if (!node) return false;
@@ -220,37 +225,17 @@
   function scrollToBottom() {
     window.scrollTo(0, document.documentElement.scrollHeight);
   }
-  var EXPAND_PATTERNS = [/阅读全文/, /展开全文/, /展开回答/, /^展开$/];
-  function expandContent() {
-    for (const element of document.querySelectorAll("button, a")) {
-      const text = element.innerText?.replace(/\s+/g, " ").trim();
-      if (!text || !EXPAND_PATTERNS.some((pattern) => pattern.test(text))) {
-        continue;
-      }
-      try {
-        element.click();
-      } catch {
-      }
-    }
-  }
-  function hasExpandButton() {
-    for (const element of document.querySelectorAll("button, a")) {
-      const text = element.innerText?.replace(/\s+/g, " ").trim();
-      if (text && EXPAND_PATTERNS.some((pattern) => pattern.test(text))) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   // userscript/src/core/gm.js
   var KEYS = {
-    workflow: "zhihu_archive_v3_workflow",
-    stop: "zhihu_archive_v3_stop",
-    collapsed: "zhihu_archive_v3_collapsed",
-    author: "zhihu_archive_v3_author",
-    categories: "zhihu_archive_v3_categories",
-    notice: "zhihu_archive_v3_notice"
+    workflow: "zhihu_archive_workflow",
+    stop: "zhihu_archive_stop",
+    collapsed: "zhihu_archive_collapsed",
+    statsOpen: "zhihu_archive_stats_open",
+    panelPos: "zhihu_archive_panel_pos",
+    author: "zhihu_archive_author",
+    categories: "zhihu_archive_categories",
+    notice: "zhihu_archive_notice"
   };
   function store() {
     return typeof GM_getValue === "function";
@@ -398,7 +383,7 @@
   }
 
   // userscript/src/ui/panel.css
-  var panel_default = '#zhihu-archive-root {\n    position: fixed;\n    right: 16px;\n    bottom: 16px;\n    z-index: 2147483000;\n    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;\n    font-size: 12px;\n    line-height: 1.6;\n    color: #222;\n}\n\n#zhihu-archive-root * {\n    box-sizing: border-box;\n}\n\n.zc-fab {\n    display: none;\n    align-items: center;\n    gap: 6px;\n    padding: 8px 12px;\n    border-radius: 999px;\n    border: 1px solid #d7dde3;\n    background: #fff;\n    box-shadow: 0 4px 16px rgba(0, 0, 0, .16);\n    cursor: pointer;\n    user-select: none;\n    font-weight: 600;\n}\n\n#zhihu-archive-root.zc-collapsed .zc-fab {\n    display: flex;\n}\n\n#zhihu-archive-root.zc-collapsed .zc-panel {\n    display: none;\n}\n\n.zc-panel {\n    width: 280px;\n    padding: 12px;\n    border-radius: 12px;\n    border: 1px solid #dfe4ea;\n    background: #fff;\n    box-shadow: 0 8px 28px rgba(0, 0, 0, .18);\n}\n\n.zc-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin-bottom: 8px;\n}\n\n.zc-head strong {\n    font-size: 14px;\n}\n\n.zc-icon {\n    border: 0;\n    background: transparent;\n    font-size: 18px;\n    line-height: 1;\n    cursor: pointer;\n    color: #666;\n    padding: 0 2px;\n}\n\n.zc-conn {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    margin-bottom: 10px;\n    color: #555;\n}\n\n.zc-dot {\n    width: 8px;\n    height: 8px;\n    border-radius: 50%;\n    background: #bbb;\n    flex: none;\n}\n\n.zc-dot.ok {\n    background: #2e9e44;\n}\n\n.zc-dot.bad {\n    background: #d64545;\n}\n\n.zc-conn-extra {\n    margin-bottom: 8px;\n    color: #b25d00;\n    background: #fff6e5;\n    border-radius: 6px;\n    padding: 4px 8px;\n}\n\n.zc-field {\n    display: block;\n    margin-bottom: 8px;\n}\n\n.zc-label {\n    display: block;\n    color: #666;\n    margin-bottom: 2px;\n}\n\n.zc-input {\n    width: 100%;\n    padding: 5px 7px;\n    border: 1px solid #cfd8e3;\n    border-radius: 7px;\n    background: #fbfcfe;\n    color: #222;\n    font-family: inherit;\n    font-size: 12px;\n}\n\n.zc-cats-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin: 2px 0 4px;\n}\n\n.zc-link {\n    border: 0;\n    background: transparent;\n    color: #2f6fda;\n    cursor: pointer;\n    font-size: 12px;\n    font-family: inherit;\n    padding: 0;\n}\n\n.zc-cats {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 4px 10px;\n    margin-bottom: 8px;\n}\n\n.zc-cat {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    cursor: pointer;\n}\n\n.zc-stats {\n    margin-bottom: 8px;\n    padding: 5px 7px 4px;\n    border: 1px solid #e5eaf0;\n    border-radius: 7px;\n    background: #fbfcfd;\n}\n\n.zc-stats-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin-bottom: 2px;\n}\n\n.zc-stat {\n    display: flex;\n    justify-content: space-between;\n    gap: 8px;\n    padding: 1px 0;\n    color: #444;\n}\n\n.zc-stat-value {\n    color: #6b7480;\n    font-variant-numeric: tabular-nums;\n}\n\n.zc-stat-value.zc-ok {\n    color: #2e7d32;\n}\n\n.zc-progress {\n    margin-bottom: 10px;\n}\n\n.zc-bar {\n    height: 6px;\n    border-radius: 999px;\n    background: #eef1f4;\n    overflow: hidden;\n}\n\n.zc-bar i {\n    display: block;\n    height: 100%;\n    width: 0;\n    background: #2f6fda;\n    transition: width .3s ease;\n}\n\n.zc-count {\n    margin-top: 4px;\n    color: #666;\n}\n\n.zc-actions {\n    display: grid;\n    grid-template-columns: 1fr 1fr;\n    gap: 6px;\n    margin-bottom: 8px;\n}\n\n.zc-btn {\n    width: 100%;\n    padding: 7px 8px;\n    border: 1px solid #cfd8e3;\n    border-radius: 7px;\n    background: #f7f9fc;\n    color: #222;\n    font-size: 12px;\n    cursor: pointer;\n    font-family: inherit;\n}\n\n.zc-btn:hover:not(:disabled) {\n    background: #eef3fb;\n}\n\n.zc-btn:disabled {\n    opacity: .5;\n    cursor: not-allowed;\n}\n\n.zc-btn.zc-danger {\n    color: #b3261e;\n    border-color: #e7c3c0;\n    background: #fdf5f5;\n}\n\n.zc-advanced,\n.zc-logbox {\n    margin-bottom: 6px;\n}\n\n.zc-advanced summary,\n.zc-logbox summary {\n    cursor: pointer;\n    color: #666;\n    margin-bottom: 4px;\n    user-select: none;\n}\n\n.zc-advanced[open] summary,\n.zc-logbox[open] summary {\n    margin-bottom: 6px;\n}\n\n.zc-advanced .zc-btn {\n    margin-bottom: 4px;\n}\n\n.zc-status {\n    padding: 6px 8px;\n    border-radius: 7px;\n    background: #f5f7fa;\n    color: #333;\n    word-break: break-word;\n    max-height: 72px;\n    overflow-y: auto;\n}\n\n.zc-log {\n    max-height: 132px;\n    overflow-y: auto;\n    background: #f7f8fa;\n    border-radius: 7px;\n    padding: 6px 8px;\n    font-family: "Cascadia Code", Consolas, monospace;\n    font-size: 11px;\n    color: #444;\n    white-space: pre-wrap;\n    word-break: break-all;\n}\n\n.zc-log div {\n    padding: 1px 0;\n    border-bottom: 1px dashed #e4e8ec;\n}\n\n.zc-log div:last-child {\n    border-bottom: 0;\n}\n\n@media (prefers-color-scheme: dark) {\n    #zhihu-archive-root {\n        color: #e6e6e6;\n    }\n\n    .zc-panel,\n    .zc-fab {\n        background: #23262a;\n        border-color: #3a3f45;\n        box-shadow: 0 8px 28px rgba(0, 0, 0, .5);\n    }\n\n    .zc-btn {\n        background: #2b2f34;\n        border-color: #454b52;\n        color: #eee;\n    }\n\n    .zc-btn:hover:not(:disabled) {\n        background: #343a41;\n    }\n\n    .zc-btn.zc-danger {\n        background: #3a2626;\n        border-color: #6b4441;\n        color: #ff9f97;\n    }\n\n    .zc-status,\n    .zc-log {\n        background: #2b2f34;\n        color: #ddd;\n    }\n\n    .zc-bar {\n        background: #3a3f45;\n    }\n\n    .zc-conn {\n        color: #bbb;\n    }\n\n    .zc-conn-extra {\n        background: #3a3323;\n        color: #e2b96a;\n    }\n\n    .zc-input {\n        background: #2b2f34;\n        border-color: #454b52;\n        color: #eee;\n    }\n\n    .zc-label {\n        color: #bbb;\n    }\n\n    .zc-link {\n        color: #7aa7ef;\n    }\n\n    .zc-stats {\n        background: #262a2f;\n        border-color: #3a3f45;\n    }\n\n    .zc-stat {\n        color: #ddd;\n    }\n\n    .zc-stat-value {\n        color: #a8b0b9;\n    }\n\n    .zc-stat-value.zc-ok {\n        color: #7cc47f;\n    }\n}\n';
+  var panel_default = '#zhihu-archive-root {\n    position: fixed;\n    right: 16px;\n    bottom: 16px;\n    z-index: 2147483000;\n    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;\n    font-size: 12px;\n    line-height: 1.6;\n    color: #222;\n}\n\n#zhihu-archive-root.zc-dragging,\n#zhihu-archive-root.zc-dragging * {\n    cursor: grabbing !important;\n    user-select: none !important;\n}\n\n#zhihu-archive-root * {\n    box-sizing: border-box;\n}\n\n.zc-fab {\n    display: none;\n    position: fixed;\n    right: 16px;\n    bottom: 16px;\n    align-items: center;\n    gap: 6px;\n    padding: 8px 12px;\n    border-radius: 999px;\n    border: 1px solid #d7dde3;\n    background: #fff;\n    box-shadow: 0 4px 16px rgba(0, 0, 0, .16);\n    cursor: pointer;\n    user-select: none;\n    font-weight: 600;\n}\n\n#zhihu-archive-root.zc-collapsed .zc-fab {\n    display: flex;\n}\n\n#zhihu-archive-root.zc-collapsed .zc-panel {\n    display: none;\n}\n\n.zc-panel {\n    width: 280px;\n    padding: 12px;\n    border-radius: 12px;\n    border: 1px solid #dfe4ea;\n    background: #fff;\n    box-shadow: 0 8px 28px rgba(0, 0, 0, .18);\n    cursor: grab;\n}\n\n.zc-panel input,\n.zc-panel textarea,\n.zc-panel select,\n.zc-panel button,\n.zc-panel summary,\n.zc-panel a {\n    cursor: auto;\n}\n\n.zc-panel button,\n.zc-panel summary,\n.zc-panel a {\n    cursor: pointer;\n}\n\n.zc-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin-bottom: 8px;\n}\n\n.zc-head strong {\n    font-size: 14px;\n}\n\n.zc-icon {\n    border: 0;\n    background: transparent;\n    font-size: 18px;\n    line-height: 1;\n    cursor: pointer;\n    color: #666;\n    padding: 0 2px;\n}\n\n.zc-conn {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    margin-bottom: 10px;\n    color: #555;\n}\n\n.zc-dot {\n    width: 8px;\n    height: 8px;\n    border-radius: 50%;\n    background: #bbb;\n    flex: none;\n}\n\n.zc-dot.ok {\n    background: #2e9e44;\n}\n\n.zc-dot.bad {\n    background: #d64545;\n}\n\n.zc-conn-extra {\n    margin-bottom: 8px;\n    color: #b25d00;\n    background: #fff6e5;\n    border-radius: 6px;\n    padding: 4px 8px;\n}\n\n.zc-field {\n    display: block;\n    margin-bottom: 8px;\n}\n\n.zc-label {\n    display: block;\n    color: #666;\n    margin-bottom: 2px;\n}\n\n.zc-input {\n    width: 100%;\n    padding: 5px 7px;\n    border: 1px solid #cfd8e3;\n    border-radius: 7px;\n    background: #fbfcfe;\n    color: #222;\n    font-family: inherit;\n    font-size: 12px;\n}\n\n.zc-cats-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin: 2px 0 4px;\n}\n\n.zc-link {\n    border: 0;\n    background: transparent;\n    color: #2f6fda;\n    cursor: pointer;\n    font-size: 12px;\n    font-family: inherit;\n    padding: 0;\n}\n\n.zc-cats {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 4px 10px;\n    margin-bottom: 8px;\n}\n\n.zc-cat {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    cursor: pointer;\n}\n\n.zc-stats {\n    margin-bottom: 8px;\n    padding: 5px 7px 4px;\n    border: 1px solid #e5eaf0;\n    border-radius: 7px;\n    background: #fbfcfd;\n}\n\n.zc-stats-box {\n    margin-bottom: 8px;\n}\n\n.zc-stats-box > summary {\n    cursor: pointer;\n    color: #666;\n    margin-bottom: 4px;\n    user-select: none;\n}\n\n.zc-stats-foot {\n    display: flex;\n    justify-content: flex-end;\n    margin-top: 2px;\n}\n\n.zc-stats-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    margin-bottom: 2px;\n}\n\n.zc-stat {\n    display: flex;\n    justify-content: space-between;\n    gap: 8px;\n    padding: 1px 0;\n    color: #444;\n}\n\n.zc-stat-value {\n    color: #6b7480;\n    font-variant-numeric: tabular-nums;\n}\n\n.zc-stat-value.zc-ok {\n    color: #2e7d32;\n}\n\n.zc-progress {\n    margin-bottom: 10px;\n}\n\n.zc-bar {\n    height: 6px;\n    border-radius: 999px;\n    background: #eef1f4;\n    overflow: hidden;\n}\n\n.zc-bar i {\n    display: block;\n    height: 100%;\n    width: 0;\n    background: #2f6fda;\n    transition: width .3s ease;\n}\n\n.zc-count {\n    margin-top: 4px;\n    color: #666;\n}\n\n.zc-actions {\n    display: grid;\n    grid-template-columns: 1fr 1fr;\n    gap: 6px;\n    margin-bottom: 8px;\n}\n\n.zc-btn {\n    width: 100%;\n    padding: 7px 8px;\n    border: 1px solid #cfd8e3;\n    border-radius: 7px;\n    background: #f7f9fc;\n    color: #222;\n    font-size: 12px;\n    cursor: pointer;\n    font-family: inherit;\n}\n\n.zc-btn:hover:not(:disabled) {\n    background: #eef3fb;\n}\n\n.zc-btn:disabled {\n    opacity: .5;\n    cursor: not-allowed;\n}\n\n.zc-btn.zc-danger {\n    color: #b3261e;\n    border-color: #e7c3c0;\n    background: #fdf5f5;\n}\n\n.zc-advanced,\n.zc-logbox {\n    margin-bottom: 6px;\n}\n\n.zc-advanced summary,\n.zc-logbox summary {\n    cursor: pointer;\n    color: #666;\n    margin-bottom: 4px;\n    user-select: none;\n}\n\n.zc-advanced[open] summary,\n.zc-logbox[open] summary {\n    margin-bottom: 6px;\n}\n\n.zc-advanced .zc-btn {\n    margin-bottom: 4px;\n}\n\n.zc-status {\n    padding: 6px 8px;\n    border-radius: 7px;\n    background: #f5f7fa;\n    color: #333;\n    word-break: break-word;\n    max-height: 72px;\n    overflow-y: auto;\n}\n\n.zc-log {\n    max-height: 132px;\n    overflow-y: auto;\n    background: #f7f8fa;\n    border-radius: 7px;\n    padding: 6px 8px;\n    font-family: "Cascadia Code", Consolas, monospace;\n    font-size: 11px;\n    color: #444;\n    white-space: pre-wrap;\n    word-break: break-all;\n}\n\n.zc-log div {\n    padding: 1px 0;\n    border-bottom: 1px dashed #e4e8ec;\n}\n\n.zc-log div:last-child {\n    border-bottom: 0;\n}\n\n@media (prefers-color-scheme: dark) {\n    #zhihu-archive-root {\n        color: #e6e6e6;\n    }\n\n    .zc-panel,\n    .zc-fab {\n        background: #23262a;\n        border-color: #3a3f45;\n        box-shadow: 0 8px 28px rgba(0, 0, 0, .5);\n    }\n\n    .zc-btn {\n        background: #2b2f34;\n        border-color: #454b52;\n        color: #eee;\n    }\n\n    .zc-btn:hover:not(:disabled) {\n        background: #343a41;\n    }\n\n    .zc-btn.zc-danger {\n        background: #3a2626;\n        border-color: #6b4441;\n        color: #ff9f97;\n    }\n\n    .zc-status,\n    .zc-log {\n        background: #2b2f34;\n        color: #ddd;\n    }\n\n    .zc-bar {\n        background: #3a3f45;\n    }\n\n    .zc-conn {\n        color: #bbb;\n    }\n\n    .zc-conn-extra {\n        background: #3a3323;\n        color: #e2b96a;\n    }\n\n    .zc-input {\n        background: #2b2f34;\n        border-color: #454b52;\n        color: #eee;\n    }\n\n    .zc-label {\n        color: #bbb;\n    }\n\n    .zc-link {\n        color: #7aa7ef;\n    }\n\n    .zc-stats {\n        background: #262a2f;\n        border-color: #3a3f45;\n    }\n\n    .zc-stats-box > summary {\n        color: #bbb;\n    }\n\n    .zc-stat {\n        color: #ddd;\n    }\n\n    .zc-stat-value {\n        color: #a8b0b9;\n    }\n\n    .zc-stat-value.zc-ok {\n        color: #7cc47f;\n    }\n}\n';
 
   // userscript/src/ui/strings.js
   var S = {
@@ -426,15 +411,15 @@
     saved: "已存档",
     notSaved: "未存档",
     statItem: (total, saved) => `扫描 ${total} · 存档 ${saved}`,
-    scan: "扫描列表",
-    save: "存档选中",
+    scan: "扫描",
+    save: "存档",
     single: "保存当前页",
     stop: "停止",
     log: "日志",
     idle: "等待操作",
     progress: (progress2) => `已完成 ${progress2.completed} / ${progress2.total}` + (progress2.failed ? ` · 失败 ${progress2.failed}` : ""),
     stage: {
-      scan: "扫描列表",
+      scan: "扫描",
       collect: "采集正文"
     },
     found: (count) => `已发现 ${count} 条`
@@ -487,20 +472,22 @@
     </div>
     <div class="zc-cats">${categories2}</div>
 
-    <div class="zc-stats">
-        <div class="zc-stats-head">
-            <span class="zc-label">${S.stats}</span>
-            <button class="zc-link" type="button" data-action="refresh-stats">${S.refresh}</button>
-        </div>
-        <div class="zc-stats-body"></div>
-    </div>
-
     <div class="zc-actions">
         <button class="zc-btn" type="button" data-action="scan">${S.scan}</button>
         <button class="zc-btn" type="button" data-action="save">${S.save}</button>
         <button class="zc-btn" type="button" data-action="single">${S.single}</button>
         <button class="zc-btn zc-danger" type="button" data-action="stop">${S.stop}</button>
     </div>
+
+    <details class="zc-stats-box" open>
+        <summary>${S.stats}</summary>
+        <div class="zc-stats">
+            <div class="zc-stats-body"></div>
+            <div class="zc-stats-foot">
+                <button class="zc-link" type="button" data-action="refresh-stats">${S.refresh}</button>
+            </div>
+        </div>
+    </details>
 
     <div class="zc-progress" hidden>
         <div class="zc-bar"><i></i></div>
@@ -536,9 +523,12 @@
     const authorInput = root.querySelector(".zc-user");
     const pathInput = root.querySelector(".zc-path");
     const statsBody = root.querySelector(".zc-stats-body");
+    const statsBox = root.querySelector(".zc-stats-box");
     const toggleAll = root.querySelector('[data-action="toggle-all"]');
     const checkboxes = [...root.querySelectorAll(".zc-cats input")];
     const buttons = [...root.querySelectorAll("[data-action]")];
+    statsBox.open = read(KEYS.statsOpen, true) !== false;
+    statsBox.addEventListener("toggle", () => write(KEYS.statsOpen, statsBox.open));
     const renderStats = (stats) => {
       const rows = CATEGORIES.map((category) => {
         const info = stats?.categories?.[category.key];
@@ -581,6 +571,9 @@
     const setCollapsed = (collapsed) => {
       root.classList.toggle("zc-collapsed", collapsed);
       write(KEYS.collapsed, collapsed);
+      if (!collapsed) {
+        window.requestAnimationFrame(restorePosition);
+      }
     };
     const applyCategories = () => {
       setCategories(checkboxes.filter((box) => box.checked).map((box) => box.value));
@@ -683,6 +676,84 @@
       }
     });
     document.body.append(root);
+    const savedPos = read(KEYS.panelPos, null);
+    let userPositioned = Boolean(
+      savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top)
+    );
+    let position = null;
+    let drag = null;
+    const clamp = (left, top) => {
+      const rect = root.getBoundingClientRect();
+      const width = rect.width || 280;
+      const height = Math.min(rect.height || 0, window.innerHeight);
+      return {
+        left: Math.min(Math.max(0, left), Math.max(0, window.innerWidth - width)),
+        top: Math.min(Math.max(0, top), Math.max(0, window.innerHeight - height))
+      };
+    };
+    const applyPosition = (left, top) => {
+      const pos = clamp(left, top);
+      root.style.left = `${pos.left}px`;
+      root.style.top = `${pos.top}px`;
+      root.style.right = "auto";
+      root.style.bottom = "auto";
+      return pos;
+    };
+    const dock = () => {
+      const rect = root.getBoundingClientRect();
+      position = applyPosition(
+        window.innerWidth - rect.width - 16,
+        window.innerHeight - rect.height - 16
+      );
+    };
+    const restorePosition = () => {
+      if (root.classList.contains("zc-collapsed")) {
+        return;
+      }
+      if (userPositioned && (position || savedPos)) {
+        const target = position || savedPos;
+        position = applyPosition(target.left, target.top);
+        return;
+      }
+      dock();
+    };
+    const INTERACTIVE = "input, textarea, select, button, summary, a, label";
+    panel.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      if (event.target.closest(INTERACTIVE)) return;
+      const rect = root.getBoundingClientRect();
+      drag = {
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top
+      };
+      root.classList.add("zc-dragging");
+      event.preventDefault();
+    });
+    window.addEventListener("pointermove", (event) => {
+      if (!drag) return;
+      position = applyPosition(
+        event.clientX - drag.offsetX,
+        event.clientY - drag.offsetY
+      );
+    });
+    window.addEventListener("pointerup", () => {
+      if (!drag) return;
+      drag = null;
+      root.classList.remove("zc-dragging");
+      userPositioned = true;
+      if (position) {
+        write(KEYS.panelPos, position);
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (root.classList.contains("zc-collapsed")) return;
+      if (userPositioned && position) {
+        position = applyPosition(position.left, position.top);
+      } else {
+        dock();
+      }
+    });
+    window.requestAnimationFrame(restorePosition);
     instance = {
       root,
       getAuthor() {
@@ -887,24 +958,68 @@
 
   // userscript/src/zhihu/page.js
   var ANSWER_ID = /\/answer\/(\d+)/;
+  var ANSWER_ITEM_SELECTOR = '[data-za-detail-view-element_name="Answer"], .AnswerItem, .ContentItem';
   function currentAnswerId() {
     const match = location.pathname.match(ANSWER_ID);
     return match ? match[1] : null;
   }
-  function findAnswerContainer(answerId) {
-    const nodes = document.querySelectorAll(
-      '[data-za-detail-view-element_name="Answer"], .AnswerItem, .ContentItem'
-    );
-    for (const node of nodes) {
-      if (node.querySelector(`a[href*="/answer/${answerId}"]`)) {
-        return node;
+  function answerItems(scope) {
+    return [...scope.querySelectorAll(ANSWER_ITEM_SELECTOR)].filter((node) => {
+      if (node.querySelector('a[href*="/answer/"]')) {
+        return true;
       }
-      const zop = `${node.getAttribute("data-zop") || ""} ${node.getAttribute("data-za-extra-module") || ""}`;
-      if (zop.includes(answerId)) {
-        return node;
+      const zop = String(node.getAttribute("data-zop") || "");
+      return /"type"\s*:\s*"Answer"/.test(zop) || zop.includes('"itemId"');
+    });
+  }
+  function isCurrentAnswerItem(node, answerId) {
+    if (node.querySelector(`a[href*="/answer/${answerId}"]`)) {
+      return true;
+    }
+    const zop = `${node.getAttribute("data-zop") || ""} ${node.getAttribute("data-za-extra-module") || ""}`;
+    return zop.includes(answerId);
+  }
+  function findAnswerContainer(answerId) {
+    let found = null;
+    for (const node of answerItems(document)) {
+      if (isCurrentAnswerItem(node, answerId)) {
+        found = node;
       }
     }
-    return null;
+    return found;
+  }
+  function nodePath(node) {
+    const path = [];
+    let current = node;
+    while (current?.parentElement) {
+      path.unshift([...current.parentElement.children].indexOf(current));
+      current = current.parentElement;
+    }
+    return path;
+  }
+  function resolvePath(root, path) {
+    let node = root;
+    for (const index of path) {
+      node = node?.children?.[index];
+      if (!node) {
+        return null;
+      }
+    }
+    return node;
+  }
+  function isolateAnswer(clone) {
+    const answerId = currentAnswerId();
+    if (!answerId) return;
+    const target = findAnswerContainer(answerId);
+    if (!target) return;
+    const targetClone = resolvePath(clone, nodePath(target));
+    if (!targetClone) return;
+    for (const item of answerItems(clone)) {
+      if (item === targetClone || item.contains(targetClone) || targetClone.contains(item)) {
+        continue;
+      }
+      item.remove();
+    }
   }
   function getContentRoot(type) {
     if (type === "answer") {
@@ -1060,10 +1175,28 @@
     normalizeImages(clone);
     return clone.outerHTML;
   }
-  function getSnapshotHtml() {
+  function getSnapshotHtml(type) {
     const root = document.documentElement.cloneNode(true);
+    if (type === "answer") {
+      isolateAnswer(root);
+    }
     root.querySelectorAll("[data-zhihu-collector], #zhihu-archive-root").forEach((node) => node.remove());
     return "<!DOCTYPE html>\n" + root.outerHTML;
+  }
+  var EDIT_REASON_TITLE = "为什么修改问题";
+  function cleanupEditModal() {
+    if (!/^\/question\/\d+\/answer\/\d+/.test(location.pathname)) {
+      return false;
+    }
+    let removed = false;
+    for (const modal of [...document.querySelectorAll(".Modal-wrapper")]) {
+      if (!(modal.innerText || "").includes(EDIT_REASON_TITLE)) {
+        continue;
+      }
+      modal.remove();
+      removed = true;
+    }
+    return removed;
   }
   function contentReady(type) {
     const root = getContentRoot(type);
@@ -1075,11 +1208,63 @@
     }
     return type === "pin" || Boolean(getContentTitle());
   }
+  function isShown(element) {
+    if (!element) {
+      return false;
+    }
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+  function buttonText(element) {
+    return (element.innerText || "").replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\s+/g, " ").trim();
+  }
+  function expandQuestionDetail() {
+    const button = document.querySelector(".QuestionRichText-more");
+    if (button && isShown(button)) {
+      button.click();
+      return true;
+    }
+    for (const element of document.querySelectorAll(".QuestionHeader button")) {
+      if (buttonText(element).startsWith("显示全部") && isShown(element)) {
+        element.click();
+        return true;
+      }
+    }
+    return false;
+  }
+  function expandAnswerComments() {
+    const answerId = currentAnswerId();
+    const card = answerId ? findAnswerContainer(answerId) : null;
+    if (!card) {
+      return false;
+    }
+    for (const element of card.querySelectorAll("button")) {
+      const match = buttonText(element).match(/^(\d[\d,]*)\s*条评论$/);
+      if (!match || !isShown(element)) {
+        continue;
+      }
+      if (Number(match[1].replace(/,/g, "")) <= 0) {
+        continue;
+      }
+      element.click();
+      return true;
+    }
+    return false;
+  }
   async function waitForContent(type, stopped) {
-    const truncated = hasExpandButton();
+    cleanupEditModal();
+    let showAll = false;
+    let comments = false;
     const ready = await waitFor(
       () => {
-        expandContent();
+        if (type === "answer") {
+          if (!showAll) {
+            showAll = expandQuestionDetail();
+          }
+          if (!comments) {
+            comments = expandAnswerComments();
+          }
+        }
         return contentReady(type);
       },
       { timeout: CONFIG.waitTimeout, quiet: CONFIG.quiet, stopped }
@@ -1087,12 +1272,19 @@
     if (!ready) {
       return false;
     }
-    if (truncated) {
-      await waitFor(
-        () => !hasExpandButton() && isNetworkIdle(800),
-        { timeout: 1e4, quiet: CONFIG.quiet, stopped }
+    if (comments) {
+      const shown = await waitFor(
+        () => document.querySelectorAll(".CommentContent, .CommentItem").length > 0,
+        { timeout: 3e3, quiet: 250, stopped }
       );
+      if (shown) {
+        await waitFor(
+          () => isNetworkIdle(600),
+          { timeout: 3e3, quiet: 200, stopped }
+        );
+      }
     }
+    cleanupEditModal();
     return true;
   }
   function detectPageState() {
@@ -1225,6 +1417,7 @@
 
   // userscript/src/flows/capture.js
   function buildItemPayload(type, id, url, slug) {
+    cleanupEditModal();
     return {
       type,
       id,
@@ -1236,7 +1429,7 @@
       stats: extractStats(type),
       resources: extractResources(type),
       body_html: getContentHtml(type),
-      html: getSnapshotHtml()
+      html: getSnapshotHtml(type)
     };
   }
 
@@ -1284,7 +1477,7 @@
         if (missing.length) {
           setBusy(false);
           setStatus(
-            `请先点「扫描列表」：${missing.map(labelOf).join("、")}`
+            `请先点「扫描」：${missing.map(labelOf).join("、")}`
           );
           return;
         }
@@ -1373,10 +1566,8 @@
     if (task.url && !samePage(task.url)) {
       const previous = workflow.nav;
       if (previous && previous.url === task.url && Date.now() - previous.at < 6e4) {
-        clearWorkflow();
-        setBusy(false);
-        setProgress(null);
-        setStatus(`打不开任务页面：${task.url}`);
+        setStatus(`打不开，跳过：${task.url}`);
+        await skipTask(task, "page_not_ready", "页面打不开");
         return;
       }
       writeWorkflow({ ...workflow, nav: { url: task.url, at: Date.now() } });
@@ -1425,7 +1616,7 @@
       setStatus("已停止");
       return;
     }
-    const message = progress2 ? `完成：共 ${progress2.total} 条，失败 ${progress2.failed} 条` : "任务完成";
+    const message = progress2 ? progress2.total ? `完成：共 ${progress2.total} 条，失败 ${progress2.failed} 条` : "没有需要保存的内容" : "任务完成";
     finish(message);
     const target = author ? profileUrl(author, ZHIHU) : null;
     if (target && !samePage(target)) {
@@ -1455,12 +1646,12 @@
       const grew = await waitFor(
         () => {
           collect();
-          return seen.size > before || hasEndMarker();
+          return seen.size > before || hasEndMarker() || hasEmptyMarker();
         },
         { timeout: CONFIG.growWait, quiet: 120, stopped: isStopped }
       );
       collect();
-      if (hasEndMarker()) {
+      if (hasEndMarker() || hasEmptyMarker()) {
         complete = true;
         break;
       }
@@ -1498,14 +1689,16 @@
       return;
     }
     const items = [...seen.entries()].map(([id, url]) => ({ id, url }));
+    if (!complete && !items.length) {
+      await skipTask(task, "page_not_ready", "列表没有加载出来");
+      return;
+    }
     if (complete) {
-      setStatus(`${task.label}：${items.length} 条`);
+      setStatus(
+        items.length ? `${task.label}：${items.length} 条` : `${task.label}：还没有内容`
+      );
     } else {
       setStatus(`注意：${task.label}列表可能没有加载完（${items.length} 条）`);
-    }
-    if (!items.length) {
-      await skipTask(task, "empty", "列表没有扫描到条目");
-      return;
     }
     try {
       await post("/api/scan", {
@@ -1578,7 +1771,7 @@
         id: task.id,
         reason,
         detail,
-        html: task.kind === "item" && reason === "parse_failed" ? getSnapshotHtml() : void 0
+        html: task.kind === "item" && reason === "parse_failed" ? getSnapshotHtml(task.type) : void 0
       });
     } catch (error) {
       if (isSessionBroken(error)) {
@@ -1590,6 +1783,11 @@
     await nextTask();
   }
   async function captureSnapshot(task) {
+    const state = detectPageState();
+    if (state !== "ok") {
+      await skipTask(task, state, "页面状态异常");
+      return;
+    }
     const settled = await waitFor(
       () => (document.body?.innerText || "").trim().length > 100 && isNetworkIdle(800),
       { timeout: 15e3, quiet: 400, stopped: isStopped }
@@ -1693,7 +1891,9 @@
 
   // userscript/src/main.js
   trackNetwork();
+  var statsRequest = 0;
   async function refreshStats(panel) {
+    const token = ++statsRequest;
     const author = currentAuthor();
     if (!author) {
       panel.setStats(null);
@@ -1701,9 +1901,14 @@
     }
     try {
       const stats = await get(`/api/stats?${query({ author })}`);
+      if (token !== statsRequest || currentAuthor() !== author) {
+        return;
+      }
       panel.setStats(stats);
     } catch {
-      panel.setStats(null);
+      if (token === statsRequest) {
+        panel.setStats(null);
+      }
     }
   }
   async function checkPython(panel) {
@@ -1769,6 +1974,12 @@
     await checkPython(panel);
     await refreshStats(panel);
     window.setInterval(() => refreshStats(panel), 3e3);
+    cleanupEditModal();
+    window.setInterval(() => {
+      if (cleanupEditModal()) {
+        setStatus("已移除异常的“修改问题”弹窗");
+      }
+    }, 2e3);
     try {
       if (await resumeSession()) return;
     } catch (error) {
@@ -1781,11 +1992,14 @@
     window.setInterval(() => {
       if (location.pathname === lastPath) return;
       lastPath = location.pathname;
-      if (!/^\/people\//.test(lastPath)) return;
-      const slug = detectAuthorSlug();
-      if (!slug) return;
-      panel.setAuthor(slug);
-      setAuthorInput(slug);
+      if (/^\/people\//.test(lastPath)) {
+        const slug = detectAuthorSlug();
+        if (slug) {
+          panel.setAuthor(slug);
+          setAuthorInput(slug);
+        }
+      }
+      refreshStats(panel);
     }, 1e3);
   }
   main();
