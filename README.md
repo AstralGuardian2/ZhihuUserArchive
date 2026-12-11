@@ -1,109 +1,83 @@
-# 知乎存档
+**将知乎用户的内容保存到本地。**
 
-把知乎用户的内容保存到本地：回答、文章、想法转为 Markdown，主页和划线页保存为网页快照。适合备份自己的知乎内容，或把喜欢的作者的内容整理进 Obsidian 等本地笔记工具长期保存；不用逐篇复制，正文图片也会一起下载。
+已实现：回答、文章、想法、划线、动态
+
+todo：提问、专栏、关注、粉丝、收藏、关注订阅等等想得到的可以收集的数据。
+
+**欢迎提issue，没人催没动力更**w
 
 ## 主要功能
 
-- **批量存档**：填写用户主页链接或 ID，保存该用户的回答、文章、想法；先扫描列表，再自动逐条采集。
-- **单篇保存**：在回答 / 文章 / 想法页面点「保存当前页」，无需扫描。
-- **整页快照**：保存用户主页和划线页的完整 HTML，保留页面原貌。
-- **Markdown 归档**：每条内容生成带 YAML frontmatter 的 `.md`，包含标题、作者、原链接、发布时间和赞同、评论等统计；正文图片尽量下载到本地。
+- **批量存档**：
+- **单篇保存**：
+- **Markdown 归档**：每条内容生成带 YAML frontmatter 的 `.md`，包含标题、作者、原链接、发布时间和赞同、评论等统计。
 - **目录笔记**：为每个用户生成 `_index.md`，按分类链接全部存档，可直接在 Obsidian 中浏览。
-- **操作面板**：在知乎页面右下角显示连接状态、进度、统计和日志，可随时停止。
-- **增量保存**：再次存档时可选择覆盖重存，或跳过已存在的内容只补新的。
+- **操作面板**：在知乎页面右下角显示连接状态、进度、统计和日志。
+
+![|300](https://private-user-images.githubusercontent.com/76616448/738427188-c1b7d196-4bf5-45ea-8db6-1a64185633a4.png?jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3OTY5ODUxMTksIm5iZiI6MTc5Njk4NDgxOSwicGF0aCI6Ii83NjYxNjQ0OC83Mzg0MjcxODgtYzFiN2QxOTYtNGJmNS00NWVhLThkYjYtMWE2NDE4NTYzM2E0LnBuZz9YLUFtei1BbGdvcml0aG09QVdTNC1ITUFDLVNIQTI1NiZYLUFtei1DcmVkZW50aWFsPUFLSUFWQ09EWUxTQTUzUFFLNFpBJTJGMjAyNjEyMTElMkZ1cy1lYXN0LTElMkZzMyUyRmF3czRfcmVxdWVzdCZYLUFtei1EYXRlPTIwMjYxMjExVDEwMjY1OVomWC1BbXotRXhwaXJlcz0zMDAmWC1BbXotU2lnbmF0dXJlPWM5OGU0NzNhMTkxNGYwNGEzNDcxNjIwMmM1Y2U0OWQ3NjVkM2MwMjBiYWM4MmZlZmIzNzJmOWEyMDE5Yjk4ZTImWC1BbXotU2lnbmVkSGVhZGVycz1ob3N0JnJlc3BvbnNlLWNvbnRlbnQtdHlwZT1pbWFnZSUyRnBuZyJ9.G8qghWTtExZOjyJrCnNZFfM9ar6pu4-0UmcQY1eIGws)
+
 
 ## 使用前准备
 
 - Python 3.10 或更高版本。服务只使用 Python 标准库，不需要安装第三方包。
-- 浏览器和 Tampermonkey（或兼容的用户脚本管理器）。
-- 已登录的知乎账号。
+- 浏览器和 Tampermonkey。
 
 ## 安装与启动
 
-### 1. 启动本地服务
+### 1. 安装
 
-在项目目录（本 README 所在目录）打开终端：
+Code → Download ZIP 或者 `git clone https://github.com/AstralGuardian2/ZhihuUserArchive.git` 或者 下载release两个文件。
 
-```powershell
-python -m zhihu_archive
+
+最小可运行结构：
+```
+<项目根目录>/
+└─ zhihu_archive/
 ```
 
-首次启动会监听 `http://127.0.0.1:8765`，并把内容保存到项目上一级目录；终端会打印实际保存路径。使用期间保持这个窗口运行。
+### 2. 启动python
 
-需要指定保存位置时：
+在项目根目录打开终端，运行： `python -m zhihu_archive` 
 
-```powershell
-python -m zhihu_archive --data-dir "E:\Obsidian Vault\Articles\知乎"
-```
+默认监听 `http://127.0.0.1:8765`
 
-### 2. 安装用户脚本
+### 3. 安装js脚本
 
-1. 在浏览器中安装 Tampermonkey。
-2. 打开 Tampermonkey 管理面板，新建用户脚本，删除模板内容，将 `dist/ZhihuArchive.user.js` 的全部内容粘贴进去并保存。
-3. 刷新知乎页面。
+1. 在浏览器扩展中安装 Tampermonkey。
+2. 将 `dist/ZhihuArchive.user.js` 拖进去。
 
-项目已附带构建好的 `dist/ZhihuArchive.user.js`，通常不需要自行构建。服务启动后，也可以访问 `http://127.0.0.1:8765/api/userscript` 获取当前构建的脚本内容；如果浏览器没有自动安装，就把内容复制到 Tampermonkey 新建的脚本里。
+### 3. 刷新知乎用户页面
 
-### 3. 打开面板
+打开知乎用户页面，例如 `https://www.zhihu.com/people/<用户ID>/*`，页面**右下角**会出现「知乎存档」面板。
 
-打开知乎用户主页（或回答 / 文章 / 想法页面），例如 `https://www.zhihu.com/people/<用户ID>`，页面右下角会出现「知乎存档」面板。确认面板显示「Python 已连接」后再操作。
 
 ## 使用方法
 
-1. 打开用户主页时，面板会自动填入该用户；也可以手动填写用户主页链接或 ID。
-2. 确认「保存到」中的路径。路径必须是绝对路径，回车或离开输入框后生效，之后会继续使用。
-3. 勾选分类：
-   - **回答 / 文章 / 想法**：先点「扫描」，脚本会滚动加载列表并记录条目；
-   - **划线 / 主页**：无需扫描，直接进入下一步。
-4. 点「存档」。脚本会依次打开每个条目页面采集内容，面板显示进度和日志；需要中断时点「停止」。
-5. 只保存一篇时，打开对应回答 / 文章 / 想法页面，点「保存当前页」。
-6. 「统计」区域显示每个分类的扫描 / 存档情况，点「刷新」更新。
+如图，自己点点就会了。
 
-批量存档会占用当前标签页，期间不要手动跳转或关闭页面。
+勾选想要存档的内容，点击扫描，然后点击存档。
 
-## 保存结果
+
+## 目录结构
+
+保存目录：
+默认BASE_DIR是根目录的上一级
+
 
 ```
-<保存位置>/
-└─ <用户 ID>/
-   ├─ _index.md                  汇总目录（自动生成）
-   ├─ answers/<问题标题>/<问题标题>.md
-   ├─ articles/<文章标题>/<文章标题>.md
-   ├─ pins/<想法 ID>/<想法 ID>.md
+<BASE_DIR>/
+└─ <author>/
+   ├─ _index.md                
+   ├─ answers/
+   │  ├── <标题>/
+   │  │   ├── assets/
+   │  │   │   └── images/
+   │  │   ├── raw.html
+   │  │   ├── meta.json
+   │  │   └── <标题>.md
+   │  └── ...
+   ├─ articles/
+   ├─ pins/
    ├─ lineComments/lineComments.html
    ├─ profile/profile.html
-   ├─ _failed/                   解析失败时的页面快照（有失败时）
-   └─ .archive/                  索引与失败记录
 ```
-
-每条回答 / 文章 / 想法的目录中还包含：
-
-- `raw.html`：采集时的整页快照；
-- `meta.json`：链接、统计、采集时间等元数据；
-- `assets/images/`：正文图片。
-
-Markdown 笔记可直接在 Obsidian 中打开，frontmatter 包含标题、作者、原链接、发布日期、采集日期、统计数据和标签。`_index.md` 会自动更新，不要手动编辑；`.archive/`、`raw.html`、`meta.json` 属于辅助文件，日常使用可以忽略。
-
-主页和划线页是整页 HTML 快照，其中的图片通常仍引用知乎地址；回答 / 文章 / 想法正文里的图片会尽量保存到本地。
-
-## 配置说明
-
-| 启动参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--data-dir` | 项目上一级目录 | 保存路径，必须是绝对路径；只对本次启动生效 |
-| `--host` | `127.0.0.1` | 监听地址 |
-| `--port` | `8765` | 监听端口 |
-
-在面板中修改的保存路径会记录到项目目录的 `.settings.json`，下次启动继续使用；`--data-dir` 的优先级更高。面板和命令行都要求绝对路径。
-
-用户脚本固定连接 `127.0.0.1:8765`。如果需要更换端口，要同时修改 `userscript/src/core/api.js` 中的 `API_BASE`，运行 `npm install && npm run build` 重新构建，再更新已安装的用户脚本。
-
-## 注意事项
-
-- 服务默认只监听本机，并且没有登录鉴权，不要通过 `--host` 对外开放。
-- 需要保持知乎登录，只能保存当前账号在页面上能看到的内容。
-- 保存依赖知乎当前的页面结构，知乎改版后可能失效；遇到安全验证、访问频繁或内容已删除时，相关条目会被跳过。内容条目的失败原因记录在 `.archive/failures.json`，部分失败页面快照保存在 `_failed/`。
-- 扫描依赖页面滚动加载。列表很长或网络较慢时可能提示没有加载完；重新扫描会合并已有结果。
-- 「保存当前页」按面板中的用户建立目录。打开其他作者的内容前，先确认面板里的用户是否正确。
-- 面板提示脚本与服务版本不一致时，重新安装用户脚本。
-- 如果 `dist/ZhihuArchive.user.js` 不存在，或修改了脚本源码，需要在项目目录运行 `npm install && npm run build` 后再安装。
